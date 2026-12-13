@@ -1,0 +1,33 @@
+{
+  "classical": "artifacts/classical_ml/manifest.json",
+  "router": "artifacts/hybrid/router",
+  "router_id": "R08",
+  "model": "qwen/qwen3.7-flash",
+  "reasoning": false,
+  "temperature": 0,
+  "max_output": 48,
+  "reviewer": "P01",
+  "policy": {
+    "Goods": "P01",
+    "Transport": "P01",
+    "Realty": "P01",
+    "Services": "P01"
+  },
+  "prompts": {
+    "Goods": "prompts/hybrid/reviewer_v01.md",
+    "Transport": "prompts/hybrid/reviewer_v01.md",
+    "Realty": "prompts/hybrid/reviewer_v01.md",
+    "Services": "prompts/hybrid/reviewer_v01.md"
+  },
+  "prompt_sha256": {
+    "Goods": "69a9caed9b571fac477fef4af30090abee0a130667b2a7ba7bfa5330f894797d",
+    "Transport": "69a9caed9b571fac477fef4af30090abee0a130667b2a7ba7bfa5330f894797d",
+    "Realty": "69a9caed9b571fac477fef4af30090abee0a130667b2a7ba7bfa5330f894797d",
+    "Services": "69a9caed9b571fac477fef4af30090abee0a130667b2a7ba7bfa5330f894797d"
+  },
+  "budget": 0.2,
+  "router_threshold": 0.0,
+  "acceptance": "artifacts/hybrid/acceptance",
+  "acceptance_id": "A04",
+  "acceptance_threshold": 0.35251436486402854
+}

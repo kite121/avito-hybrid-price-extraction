@@ -1,0 +1,23 @@
+{
+  "experiment": "L03",
+  "model": "qwen/qwen3.7-flash",
+  "provider": "RouterAI",
+  "reasoning_enabled": false,
+  "temperature": 0,
+  "max_tokens": 48,
+  "json_mode": true,
+  "router": "R08",
+  "mode": "budget",
+  "budget": 0.2,
+  "seed": 42,
+  "pilot_size": 1500,
+  "selection": "Train OOF Macro-F1 gain on pilot replacements, then lower RUB",
+  "prompt": "prompt.md",
+  "prompt_sha256": "69a9caed9b571fac477fef4af30090abee0a130667b2a7ba7bfa5330f894797d",
+  "fallback": "original prediction",
+  "input": [
+    "dialogue",
+    "candidates",
+    "prediction"
+  ]
+}

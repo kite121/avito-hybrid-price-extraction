@@ -1,0 +1,124 @@
+{
+  "version": "seller-response-1",
+  "training_data_sha256": "222b04eb97cb5e986c770d2cec20ecd6b0e6cd590e90a3d4e6c44495c518bf41",
+  "estimator_parameters": {
+    "candidate_linear": {
+      "C": 0.55,
+      "class_weight": null,
+      "dual": false,
+      "fit_intercept": true,
+      "intercept_scaling": 1,
+      "l1_ratio": 0.0,
+      "max_iter": 160,
+      "n_jobs": null,
+      "penalty": "deprecated",
+      "random_state": 2026,
+      "solver": "liblinear",
+      "tol": 0.0001,
+      "verbose": 0,
+      "warm_start": false
+    },
+    "selector": {
+      "k": 460,
+      "score_func": "sklearn.feature_selection._univariate_selection.chi2"
+    },
+    "booster": {
+      "boosting_type": "gbdt",
+      "class_weight": null,
+      "colsample_bytree": 0.88,
+      "importance_type": "split",
+      "learning_rate": 0.066,
+      "max_depth": -1,
+      "min_child_samples": 22,
+      "min_child_weight": 0.001,
+      "min_split_gain": 0.0,
+      "n_estimators": 300,
+      "n_jobs": 3,
+      "num_leaves": 25,
+      "objective": null,
+      "random_state": 42,
+      "reg_alpha": 0.0,
+      "reg_lambda": 2.5,
+      "subsample": 1.0,
+      "subsample_for_bin": 200000,
+      "subsample_freq": 0,
+      "verbosity": -1,
+      "deterministic": true,
+      "force_col_wise": true
+    },
+    "chat_linear": {
+      "C": 8,
+      "class_weight": null,
+      "dual": false,
+      "fit_intercept": true,
+      "intercept_scaling": 1,
+      "l1_ratio": 0.0,
+      "max_iter": 160,
+      "n_jobs": null,
+      "penalty": "deprecated",
+      "random_state": 2026,
+      "solver": "liblinear",
+      "tol": 0.0001,
+      "verbose": 0,
+      "warm_start": false
+    }
+  },
+  "decision": {
+    "Goods": {
+      "boost_weight": 1.0,
+      "chat_weight": 0.15,
+      "turn_weight": 0.0,
+      "threshold": 0.4,
+      "confirmation": {
+        "boost_weight": 1.0,
+        "chat_weight": 0.35,
+        "turn_weight": 0.65,
+        "threshold": 0.22,
+        "amount_bonus": 1.5,
+        "abbr_bonus": 4.0
+      }
+    },
+    "Transport": {
+      "boost_weight": 0.85,
+      "chat_weight": 0.35,
+      "turn_weight": 0.25,
+      "threshold": 0.54,
+      "amount_bonus": 0.0,
+      "abbr_bonus": 2.0
+    },
+    "Realty": {
+      "boost_weight": 0.82,
+      "chat_weight": 0.35,
+      "turn_weight": 0.12,
+      "threshold": 0.3
+    },
+    "Services": {
+      "boost_weight": 0.55,
+      "chat_weight": 0.15,
+      "turn_weight": 0.65,
+      "threshold": 0.1
+    }
+  },
+  "minimum_validation_f1": 0.8587691835561699,
+  "specialist": {
+    "candidate_C": 0.27,
+    "selector_k": 300,
+    "booster": {
+      "colsample_bytree": 0.66,
+      "num_leaves": 17,
+      "learning_rate": 0.048,
+      "reg_lambda": 4,
+      "n_estimators": 380
+    },
+    "confirmation": {
+      "iterations": 380,
+      "depth": 6,
+      "l2_leaf_reg": 3,
+      "learning_rate": 0.09,
+      "thread_count": 3,
+      "verbose": false,
+      "random_seed": 42,
+      "allow_writing_files": false
+    }
+  }
+}

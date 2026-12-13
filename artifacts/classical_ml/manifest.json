@@ -1,0 +1,155 @@
+{
+  "seed": 1337,
+  "inputs": {
+    "train": {
+      "path": "data/created/train_clean.csv",
+      "sha256": "222b04eb97cb5e986c770d2cec20ecd6b0e6cd590e90a3d4e6c44495c518bf41"
+    },
+    "val": {
+      "path": "data/original/val.csv",
+      "sha256": "19d424038a373db9539ddcbbd61371c309a034bc66d46dbd2610403ff60823e6"
+    },
+    "test": {
+      "path": "data/original/test.csv",
+      "sha256": "65e360217585efa520e1ac7959b6d2a3fab107ea40c38950f76c11f5089b3d4c"
+    }
+  },
+  "folds": [
+    {
+      "fold": 0,
+      "fit": 14374,
+      "held": 4796,
+      "excluded": 7
+    },
+    {
+      "fold": 1,
+      "fit": 14373,
+      "held": 4794,
+      "excluded": 10
+    },
+    {
+      "fold": 2,
+      "fit": 14370,
+      "held": 4793,
+      "excluded": 14
+    },
+    {
+      "fold": 3,
+      "fit": 14372,
+      "held": 4794,
+      "excluded": 11
+    }
+  ],
+  "outputs": {
+    "train_oof": {
+      "rows": 19177,
+      "path": "data/classical_ml/train_oof.csv",
+      "sha256": "c9e1dccca837848a2822fb8760f1d17c7d04b5c4e4d86a28fa1ddc1896eb442b"
+    },
+    "validation": {
+      "rows": 3621,
+      "path": "data/classical_ml/validation.csv",
+      "sha256": "5d4f94aaee6d466bc75f9654cf7108e58d221bd04d9b71ffe46aae2ec62580a1"
+    },
+    "test": {
+      "rows": 3349,
+      "path": "data/classical_ml/test.csv",
+      "sha256": "dd6ae14b92d5a15e0cfe01a67645860f2473349866fa7a59231f2afcd2d3056d"
+    }
+  },
+  "metrics": {
+    "train_oof": {
+      "macro_f1": 0.8429352682399196,
+      "by_vertical": {
+        "Goods": {
+          "P": 1804,
+          "T": 1838,
+          "C": 1665,
+          "f1": 0.914332784184514,
+          "precision": 0.9229490022172949,
+          "recall": 0.9058759521218716
+        },
+        "Transport": {
+          "P": 2850,
+          "T": 2872,
+          "C": 2653,
+          "f1": 0.9272981475008738,
+          "precision": 0.9308771929824562,
+          "recall": 0.9237465181058496
+        },
+        "Realty": {
+          "P": 1285,
+          "T": 1259,
+          "C": 1089,
+          "f1": 0.8561320754716981,
+          "precision": 0.8474708171206226,
+          "recall": 0.8649722001588562
+        },
+        "Services": {
+          "P": 524,
+          "T": 479,
+          "C": 338,
+          "f1": 0.6739780658025922,
+          "precision": 0.6450381679389313,
+          "recall": 0.7056367432150313
+        }
+      },
+      "exact_price_matches": 5745,
+      "chats_with_price": 6448,
+      "false_positives_on_none": 392,
+      "chats_with_none": 12729,
+      "precision": 0.8889060807674455,
+      "recall": 0.8909739454094293,
+      "exact_match_accuracy": 0.9429003493768577,
+      "none_precision": 0.9703476482617587,
+      "none_recall": 0.9692041794327912
+    },
+    "validation": {
+      "macro_f1": 0.8673971636844259,
+      "by_vertical": {
+        "Goods": {
+          "P": 306,
+          "T": 315,
+          "C": 291,
+          "f1": 0.9371980676328503,
+          "precision": 0.9509803921568627,
+          "recall": 0.9238095238095239
+        },
+        "Transport": {
+          "P": 742,
+          "T": 745,
+          "C": 697,
+          "f1": 0.937457969065232,
+          "precision": 0.9393530997304582,
+          "recall": 0.9355704697986578
+        },
+        "Realty": {
+          "P": 162,
+          "T": 157,
+          "C": 136,
+          "f1": 0.8526645768025078,
+          "precision": 0.8395061728395061,
+          "recall": 0.8662420382165605
+        },
+        "Services": {
+          "P": 50,
+          "T": 47,
+          "C": 36,
+          "f1": 0.7422680412371134,
+          "precision": 0.72,
+          "recall": 0.7659574468085106
+        }
+      },
+      "exact_price_matches": 1160,
+      "chats_with_price": 1264,
+      "false_positives_on_none": 51,
+      "chats_with_none": 2357,
+      "precision": 0.9206349206349206,
+      "recall": 0.9177215189873418,
+      "exact_match_accuracy": 0.9571941452637392,
+      "none_precision": 0.9767047861075815,
+      "none_recall": 0.9783623249893934
+    }
+  },
+  "baseline_macro_f1": 0.8449201469175363
+}
