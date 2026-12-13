@@ -12,6 +12,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(ROOT))
 
+from experiments.common import number, write_report
 from src.classical_ml.candidates import load_chats, split_groups
 from src.metrics import VERTICALS, stepik_score
 
@@ -19,11 +20,11 @@ SEED, N, ALPHA = 42, 10_000, 0.05
 DATA = ROOT / "data"
 OUTPUT = DATA / "statistical_analysis/results.csv"
 PAIRS = {
-    "S01": ("Classical ML Baseline", "F00", "Classical optimization"),
-    "S02": ("F00", "F01", "Add Reviewer"),
-    "S03": ("F01", "F02", "Add Acceptance"),
-    "S04": ("F00", "F02", "Final vs Optimized Classical ML"),
-    "S05": ("Classical ML Baseline", "F02", "Final vs Classical ML Baseline"),
+    "S01": ("Classical ML Baseline", "F00", "Доработка классической модели"),
+    "S02": ("F00", "F01", "Добавление проверки Qwen"),
+    "S03": ("F01", "F02", "Добавление фильтра замен"),
+    "S04": ("F00", "F02", "Итоговая и улучшенная классическая модели"),
+    "S05": ("Classical ML Baseline", "F02", "Итоговая и исходная модели"),
 }
 MISSING = {k: "No paired Classical ML Baseline on Train." for k in ("S01", "S05")}
 
@@ -313,38 +314,43 @@ def save(rows):
         writer.writerows(rows)
 
 
-def ptext(value):
-    return f"{value:.2e}" if value < 0.0001 else f"{value:.5f}"
-
-
 def summarize(rows):
     available = [r for r in rows if r["status"] == "available"]
-    lines = [
-        "# Paired comparisons for Hybrid 20%",
-        "",
-        "F00 is Optimized Classical ML. F01 takes all valid reviewer corrections. F02 is the Final Hybrid Pipeline with A04. Both use the same top 20% of R08 scores and P01.",
-        "",
-        "Each draw preserves conversation groups and vertical composition. We used 10,000 paired bootstrap draws for pointwise 95% intervals and 10,000 two-sided paired group swaps for Macro-F1 (seed 42). Exact McNemar tests use changes in correctness including NONE. Holm adjustment covers all eight available comparisons separately for each test type. This is an exploratory summary of the retained comparisons after model selection.",
-        "",
-        "| Split | Comparison | Δ pp | 95% CI | Fixed | Harmed | Permutation p | Holm p | McNemar Holm p |",
-        "|---|---|---:|---|---:|---:|---:|---:|---:|",
-    ]
+    splits = {"validation": "Проверочная", "train_oof": "Обучающая"}
+    table = []
     for r in available:
-        lines.append(
-            f"| {r['split']} | {r['model_a']} → {r['model_b']} | {r['delta_pp']:+.3f} | [{r['ci_low_pp']:+.3f}, {r['ci_high_pp']:+.3f}] | {r['fixed']} | {r['harmed']} | {ptext(r['permutation_p'])} | {ptext(r['permutation_p_holm'])} | {ptext(r['mcnemar_p_holm'])} |"
+        interval = (
+            "от "
+            + number(r["ci_low_pp"], "+.2f")
+            + " до "
+            + number(r["ci_high_pp"], "+.2f")
         )
-    lines.extend(
+        table.append(
+            [
+                splits[r["split"]],
+                PAIRS[r["comparison"]][2],
+                number(r["delta_pp"], "+.2f"),
+                interval,
+                number(r["permutation_p_holm"], ".5f"),
+            ]
+        )
+    write_report(
+        HERE,
+        "Насколько надёжны различия в качестве",
+        "Сравнили ответы на одних и тех же диалогах. Положительная разница означает рост Macro-F1. Если интервал включает ноль, данные совместимы и с отсутствием эффекта.",
         [
-            "",
-            "The historical baseline has no matching Train OOF predictions. Train uses all grouped out-of-fold predictions, including the reviewer pilot. Stage 5 reports a different subset that excludes pilot groups. Validation informed policy selection. These intervals condition on the saved predictions and do not account for that selection or for retraining and provider variability.",
-            "",
-            "[Aggregate results](../../data/statistical_analysis/results.csv)",
-            "",
-            "![Paired differences](results.png)",
-        ]
+            "Выборка",
+            "Что сравнили",
+            "Разница, п. п.",
+            "95%-й интервал, п. п.",
+            "p после поправки",
+        ],
+        table,
+        "На проверочной выборке итоговое решение опередило улучшенную классическую модель на 1,51 процентного пункта. Интервал включает ноль. Выборка участвовала в выборе решения, поэтому для независимой оценки нужны новые данные.\n\n"
+        "Для интервалов 10 000 раз пересобрали выборки, сохраняя группы диалогов и соотношение категорий. Для проверки различий 10 000 раз случайно меняли ответы двух моделей местами внутри групп. К восьми сравнениям применили поправку Холма.\n\n"
+        "Обучающая выборка здесь включает диалоги, на которых выбирали инструкцию. При сравнении фильтров эти диалоги исключали. [Все расчёты, включая тест Мак-Немара](../../data/statistical_analysis/results.csv).",
     )
-    (HERE / "report.md").write_text("\n".join(lines) + "\n")
-    fig = Figure(figsize=(10.5, 5.3), layout="constrained")
+    fig = Figure(figsize=(13, 5.3), layout="constrained")
     ax = fig.subplots()
     for i, r in enumerate(available):
         color = "#0b766b" if r["split"] == "validation" else "#42688b"
@@ -353,7 +359,7 @@ def summarize(rows):
         ax.text(
             1.02,
             i,
-            f"{r['delta_pp']:+.3f} pp",
+            f"{r['delta_pp']:+.2f} п. п.",
             transform=ax.get_yaxis_transform(),
             va="center",
             color=color,
@@ -361,18 +367,13 @@ def summarize(rows):
     ax.axvline(0, color="#8799a6", ls="--", lw=1)
     ax.set_yticks(
         range(len(available)),
-        [
-            ("Validation" if r["split"] == "validation" else "Train OOF")
-            + "   ·   "
-            + PAIRS[r["comparison"]][2]
-            for r in available
-        ],
+        [splits[r["split"]] + "   ·   " + PAIRS[r["comparison"]][2] for r in available],
     )
     ax.set_ylim(len(available) - 0.4, -0.6)
     ax.spines[["top", "right", "left"]].set_visible(False)
-    ax.set_xlabel("Change in Macro-F1 (percentage points)")
+    ax.set_xlabel("Изменение Macro-F1, процентные пункты")
     fig.suptitle(
-        "Hybrid 20%   /   Paired differences and 95% bootstrap intervals",
+        "Изменение качества и 95%-е доверительные интервалы",
         weight="bold",
         size=15,
     )

@@ -21,7 +21,7 @@ from threadpoolctl import threadpool_limits
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 sys.path.insert(0, str(ROOT))
-from experiments.common import write_csv
+from experiments.common import write_csv, number, write_report
 from src.classical_ml.training import without_matches
 from src.classical_ml.candidates import load_chats, split_groups
 from src.data import read_predictions
@@ -207,207 +207,80 @@ def read_results(name, thresholds=None):
     return y, evaluate(y, scores, thresholds)
 
 
-def table(y, metrics):
-    lines = [
-        f"Chats {len(y):_}. Errors {y.sum():_} ({y.mean():.2%}).".replace("_", " "),
-        "",
-        "| Router | PR-AUC | AP | ROC-AUC | Cutoff | Selected | Found | Precision | Recall | F1 | Mean quota recall |",
-        "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
-    ]
-    for k, m in metrics.items():
-        row = f"| {k} | {m['pr']:.4f} | {m['ap']:.4f} | {m['roc']:.4f} |"
-        if k == RANDOM:
-            row += " — | — | — | — | — | — |"
-        else:
-            row += (
-                f" {m['cutoff']:.6f} | {m['count']} | {m['found']} | {m['p']:.2%} |"
-                f" {m['r']:.2%} | {m['f1']:.2%} |"
-            )
-        lines.append(row + f" {m['recall'].mean():.2%} |")
-    lines += [
-        "",
-        "Quota cells show **Error Precision / Error Recall**.",
-        "",
-        "| Router | "
-        + " | ".join(f"{b}% · {len(y) * b // 100} chats" for b in BUDGETS)
-        + " |",
-        "|---|---:|---:|---:|---:|",
-    ]
-    for k, m in metrics.items():
-        cells = [f"{p:.2%} / {r:.2%}" for p, r in zip(m["precision"], m["recall"])]
-        lines.append(f"| {k} | " + " | ".join(cells) + " |")
-    return "\n".join(lines)
+LABELS = {
+    "R01": "Правила по оценкам цен",
+    "R02": "Логистическая регрессия",
+    "R03": "CatBoost",
+    "R04": "CatBoost и соседние реплики",
+    "R05": "Контекст и полнота цитат",
+    "R06": "Отдельные модели для цены и NONE",
+    "R07": "Попарное ранжирование",
+    "R08": "CatBoost с учётом конкурирующих сумм",
+    "R09": "CatBoost со всеми признаками",
+}
 
 
 def report(train, val, winner):
-    yt, mt = train
-    yv, mv = val
-    importance = sorted(winner.importance().items(), key=lambda p: -p[1])
-    top = "\n".join(f"| `{k}` | {v:.2f}% |" for k, v in importance[:12])
-    best = winner.name
-    with (DATA / "train_oof.csv").open(encoding="utf-8", newline="") as stream:
-        selected = {
-            int(r["row_index"])
-            for r in csv.DictReader(stream)
-            if r["review_threshold"] == "1"
-        }
-    missed = [
-        e for e in json.loads(ERRORS.read_text()) if e["row_index"] not in selected
-    ]
-    missing_quote = sum(e["gold_in_candidates"] is False for e in missed)
-    v = mv[best]
-    text = f"""# Error routing
-
-**{best}** maximizes the equally weighted sum of Train error F1 and mean recall at four quotas. Risk scores are uncalibrated. A fixed cutoff of {winner.review_threshold:.5f} catches {v["found"]} of {yv.sum()} errors on {v["count"]} Validation rows. The quota mode uses a stable descending sort and rounds down. Stage 4 overrides the default 10% with 20%.
-
-![Routing](results.png)
-
-## Train OOF
-
-{table(yt, mt)}
-
-## Validation
-
-{table(yv, mv)}
-
-## Models
-
-R01 uses threshold distance and the top-two margin. R02 uses logistic regression with C=1. R03 uses shallow CatBoost. R04 adds reply context, R05 adds quote coverage, R06 separates prices and NONE and R07 ranks groups with PairLogit. R08 adds competing amounts to R03. R09 uses all signals. The fitting folds exclude near matches. The target is an exact quote mismatch.
-
-| Input | Importance |
-|---|---:|
-{top}
-
-The strongest quote for a NONE decision and uncertainty about conflicting amounts help expose errors. At the selected cutoff {len(missed)} Train errors remain, including {missing_quote} without an exact matching candidate.
-"""
-    (HERE / "report.md").write_text(text, encoding="utf-8")
+    y, metrics = val
+    chosen = metrics[winner.name]
+    i = BUDGETS.index(20)
+    rows = []
+    for k, label in LABELS.items():
+        m = train[1][k]
+        rows.append(
+            [
+                label,
+                number(m["f1"]),
+                number(m["recall"].mean()),
+                number(m["pr"], ".3f"),
+                number(m["roc"], ".3f"),
+                int(metrics[k]["hits"][i]),
+            ]
+        )
+    write_report(
+        HERE,
+        "Какие диалоги отправлять на проверку",
+        "Сравнили способы оценки риска ошибки. На обучающих данных одинаково учитывали два показателя — F1 обнаружения ошибок при выбранном пороге и среднюю долю найденных ошибок при проверке 5%, 10%, 20% и 30% диалогов. Последний столбец показывает результат на отдельной проверочной выборке.",
+        [
+            "Способ",
+            "F1 ошибок",
+            "Средняя доля найденных ошибок",
+            "PR-AUC",
+            "ROC-AUC",
+            "Найдено при проверке 20%",
+        ],
+        rows,
+        f"Выбрали **{LABELS[winner.name]}**. Среди {len(y) // 5} выбранных диалогов оказалось {chosen['hits'][i]} из {int(y.sum())} ошибок. При случайном выборе ожидается около {metrics[RANDOM]['hits'][i]:.0f}.\n\n"
+        "Самый полезный признак — насколько сильно расходятся оценки моделей. Важны и случаи, когда несколько цен выглядят одинаково убедительно. Оценка риска задаёт порядок проверки диалогов.",
+    )
 
 
 def plot(train, val, winner):
-    from matplotlib.ticker import PercentFormatter
-
-    ink, grey, teal, blue = "#162e45", "#536c80", "#007464", "#4b63a3"
-    fig = plt.figure(figsize=(13, 9.5), facecolor="white")
-    key = winner.name
-    y, metrics = val
-    m = metrics[key]
-    fig.text(
-        0.055,
-        0.932,
-        "Risk cutoff and batch quota",
-        weight="bold",
-        fontsize=22,
-        color=ink,
+    fig, (a, b) = plt.subplots(1, 2, figsize=(13, 5.3), layout="constrained")
+    bars = a.barh(
+        list(LABELS.values()),
+        [100 * train[1][k]["recall"].mean() for k in LABELS],
+        color=["#007d70" if k == winner.name else "#446892" for k in LABELS],
     )
-    fig.text(
-        0.055,
-        0.885,
-        f"{key}   /   Validation   ·   {len(y)} chats   ·   {y.sum()} errors Classical ML",
-        color=grey,
-        fontsize=13,
-    )
-    for x, label, n, hits, color in [
-        (0.055, f"Risk ≥ {winner.review_threshold:.4f}", m["count"], m["found"], teal),
-        (0.535, "Quota 10%", len(y) // 10, m["hits"][1], blue),
+    a.bar_label(bars, fmt="%.1f%%", padding=3)
+    a.invert_yaxis()
+    a.set_xlim(0, 100)
+    a.set_xticks([])
+    a.set_title("Средняя доля найденных ошибок при обучении", pad=15)
+    for key, label, color in [
+        (winner.name, "Отбор по риску", "#007d70"),
+        (RANDOM, "Случайный выбор в среднем", "#788fa8"),
     ]:
-        fig.text(x, 0.806, label, color=color, weight="bold", fontsize=16)
-        fig.text(
-            x,
-            0.744,
-            f"{hits} of {y.sum()} errors",
-            weight="bold",
-            fontsize=22,
-            color=ink,
-        )
-        fig.text(
-            x,
-            0.700,
-            f"{n} reviews   ·   Precision {hits / n:.1%}   ·   Recall {hits / y.sum():.1%}",
-            color=grey,
-            fontsize=12,
-        )
-
-    fig.text(
-        0.055, 0.615, "Comparison on Train OOF", weight="bold", color=ink, fontsize=15
-    )
-    ax = fig.add_axes([0.055, 0.182, 0.49, 0.40])
-    ax.set(xlim=(0, 1), ylim=(len(ROUTERS) + 0.5, -0.5))
-    ax.axis("off")
-    for j, keyname in enumerate(["Model", "Cutoff F1", "Mean recall"]):
-        ax.text([0, 0.52, 0.79][j], 0, keyname, color=grey, va="center", fontsize=10)
-    for i, (k, name) in enumerate(ROUTERS.items(), 1):
-        a = train[1][k]
-        ax.axhline(i + 0.5, color="#dbe4eb", lw=0.8)
-        if k == key:
-            ax.axhspan(i - 0.5, i + 0.5, color="#e1f4ef")
-        for x, t in zip(
-            [0, 0.52, 0.79],
-            [f"{k}  {name}", f"{a['f1']:.2%}", f"{a['recall'].mean():.2%}"],
-        ):
-            ax.text(
-                x,
-                i,
-                t,
-                va="center",
-                color=teal if k == key else ink,
-                fontsize=10.4,
-                weight="bold" if k == key else "normal",
-            )
-    fig.text(
-        0.615,
-        0.615,
-        "Error Recall on Validation",
-        weight="bold",
-        color=ink,
-        fontsize=15,
-    )
-    ax = fig.add_axes([0.625, 0.205, 0.317, 0.35])
-    for k, color in [(RANDOM, grey), ("R03", blue), (key, teal)]:
-        vals = metrics[k]["recall"]
-        ax.plot(
-            BUDGETS,
-            vals,
-            color=color,
-            marker="o" if k == key else None,
-            label=k,
-            ls="--" if k != key else "-",
-            lw=2.2,
-        )
-        if k == key:
-            for b, value in zip(BUDGETS, vals):
-                ax.annotate(
-                    f"{value:.1%}",
-                    (b, value),
-                    xytext=(0, 9),
-                    textcoords="offset points",
-                    ha="center",
-                    color=teal,
-                    weight="bold",
-                    fontsize=10,
-                )
-    ax.set(
-        xlim=(2.8, 32), ylim=(0, 1.12), xticks=BUDGETS, yticks=np.arange(0, 1.1, 0.2)
-    )
-    ax.xaxis.set_major_formatter(PercentFormatter(100, decimals=0))
-    ax.yaxis.set_major_formatter(PercentFormatter(1, decimals=0))
-    ax.tick_params(length=0, pad=6, colors=grey)
-    ax.grid(axis="y", color="#e0e7ed")
-    ax.spines[:].set_visible(False)
-    ax.legend(
-        loc="lower center",
-        bbox_to_anchor=(0.5, -0.26),
-        frameon=False,
-        ncol=3,
-        fontsize=10,
-    )
-    fig.text(
-        0.055,
-        0.06,
-        "Cutoffs maximize Train OOF error F1. Mean recall covers quotas of 5%, 10%, 20% and 30%.",
-        fontsize=11,
-        color=grey,
-    )
-    fig.savefig(HERE / "results.png", dpi=130, facecolor="white")
+        b.plot(BUDGETS, val[1][key]["hits"], "o-", label=label, color=color)
+    b.set_xticks(BUDGETS)
+    b.set_ylim(0, val[0].sum() + 5)
+    b.set_xlabel("Доля проверенных диалогов, %")
+    b.set_title("Число ошибок в отобранных диалогах при проверке", pad=15)
+    b.legend(frameon=False)
+    for ax in [a, b]:
+        ax.spines[:].set_visible(False)
+        ax.tick_params(length=0)
+    fig.savefig(HERE / "results.png", dpi=150)
     plt.close(fig)
 
 

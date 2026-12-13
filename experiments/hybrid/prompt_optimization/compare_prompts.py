@@ -1,4 +1,4 @@
-"""Prompt comparison on a seeded, group-disjoint subset of the routed Train OOF."""
+"""Сравнение инструкций на одной выборке сложных диалогов."""
 
 import argparse
 import csv
@@ -6,16 +6,18 @@ import sys
 from pathlib import Path
 from random import Random
 
-from matplotlib.figure import Figure
-import numpy as np
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 sys.path.insert(0, str(ROOT))
 
-from experiments.hybrid.llm_reviewer.compare_reviewers import load_split, measure
+from experiments.hybrid.llm_reviewer.compare_reviewers import (
+    load_split,
+    measure,
+    review_comparison,
+)
+from experiments.common import number
 from src.hybrid.reviewer import review_batch, request_key
-from src.metrics import VERTICALS
 
 DATA = ROOT / "data/hybrid/prompt_optimization"
 PROMPTS = {f"P0{i}": ROOT / f"prompts/hybrid/reviewer_v0{i}.md" for i in (1, 2, 3)}
@@ -133,87 +135,22 @@ def pilot_stats(train, ids):
 def report():
     train, top, ids, reserved = sample()
     stats, best = pilot_stats(train, ids)
-    lines = [
-        "# Choosing reviewer instructions",
-        "",
-        "R08 routed 3,835 chats. We drew 1,000 (seed 62026) after excluding the Stage 4 sample, individually discussed examples and their groups. P01 reproduces L03. P02 clarifies who proposes the price. P03 adds five synthetic examples. All runs use Qwen 3.7 Flash, no reasoning, temperature zero, 48 output tokens, the chat, candidate quotes and the ML prediction.",
-        "",
-        "| Prompt | Macro, % | "
-        + " | ".join(VERTICALS)
-        + " | Fixed | Harmed | Full Train Δ, pp |",
-        "|---|---:|---:|---:|---:|---:|---:|---:|---:|",
-    ]
-    base = stats["P01"]
-    lines.append(
-        "| ML | "
-        + " | ".join(f"{v * 100:.2f}" for v in [base["base"], *base["verticals"][0]])
-        + " | 0 | 0 | 0 |"
+    labels = {
+        "P01": "Правила выбора цены",
+        "P02": "Уточнение роли автора",
+        "P03": "Роль автора и пять примеров",
+    }
+    review_comparison(
+        HERE,
+        "Какая инструкция помогает выбрать цену",
+        labels,
+        stats,
+        {k: r["pooled"] for k, r in stats.items()},
+        best,
+        f"Проверили три инструкции для Qwen 3.7 Flash на 1 000 сложных диалогах. Исключили примеры из предыдущего сравнения и похожие переписки. До проверки Macro-F1 составлял {number(stats[best]['base'])}. Во всех трёх случаях модель видела диалог, варианты цен и исходный ответ.",
+        f"Оставили вариант «{labels[best]}». Уточнение роли автора помогло исправить больше ошибок, но снизило F1 в услугах. По среднему F1 первые два варианта различались всего на 0,02 процентного пункта. Добавление пяти примеров увеличило расход токенов и снизило качество.\n\n"
+        "Стоимость указана за всю выборку по тарифам на момент запросов. При некорректном ответе сохраняли исходную цену.",
     )
-    for k, s in stats.items():
-        lines.append(
-            f"| {k} | "
-            + " | ".join(f"{v * 100:.2f}" for v in [s["macro"], *s["verticals"][1]])
-            + f" | {s['fixed']} | {s['harmed']} | {s['pooled']:+.3f} |"
-        )
-    lines += [
-        "",
-        "| Prompt | Input | Output | ₽ | Total s | Mean s | P95 s | Invalid, % |",
-        "|---|---:|---:|---:|---:|---:|---:|---:|",
-    ]
-    for k, s in stats.items():
-        lines.append(
-            f"| {k} | {s['tokens_in']} | {s['tokens_out']} | {s['cost']:.4f} | {s['seconds']:.1f} | {s['mean']:.3f} | {s['p95']:.3f} | {100 * s['invalid'] / s['n']:.2f} |"
-        )
-    lines += [
-        "",
-        f"**{best}** leads by sample Macro-F1. Costs and latency include original cached calls. Invalid answers preserve ML.",
-        "",
-        "![Prompt comparison](results.png)",
-    ]
-    (HERE / "report.md").write_text("\n".join(lines) + "\n")
-    fig = Figure(figsize=(11, 6.4), layout="constrained")
-    fig.suptitle(
-        "Qwen 3.7 Flash   /   1,000 high-risk chats Train OOF", weight="bold", size=16
-    )
-    for ax, metric, title in zip(
-        fig.subplots(2, 2).flat,
-        ["macro", "harmed", "tokens_in", "cost"],
-        ["Macro-F1, %", "Fixed and harmed", "Input tokens", "Cost, ₽"],
-    ):
-        values = [s[metric] * (100 if metric == "macro" else 1) for s in stats.values()]
-        bars = ax.bar(
-            list(stats),
-            values,
-            width=0.55,
-            color="#157e81" if metric != "harmed" else "#d76c46",
-        )
-        ax.bar_label(
-            bars, fmt="%.2f" if metric in ("macro", "cost") else "%.0f", padding=3
-        )
-        if metric == "macro":
-            ax.set_ylim(74, 79)
-        else:
-            ax.set_ylim(0, max(values) * 1.25)
-        if metric == "harmed":
-            ax.clear()
-            for j, (key, label, col) in enumerate(
-                [("fixed", "Fixed", "#157e81"), ("harmed", "Harmed", "#d76c46")]
-            ):
-                bars = ax.bar(
-                    np.arange(3) + 0.34 * (j - 0.5),
-                    [s[key] for s in stats.values()],
-                    0.32,
-                    color=col,
-                    label=label,
-                )
-                ax.bar_label(bars, padding=2)
-            ax.set_xticks(range(3), list(stats))
-            ax.set_ylim(0, 200)
-            ax.legend(frameon=False, ncol=2)
-        ax.set_title(title, loc="left")
-        ax.spines[["top", "right"]].set_visible(False)
-    fig.savefig(HERE / "results.png", dpi=155)
-    print(best, stats[best])
 
 
 if __name__ == "__main__":
@@ -221,7 +158,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "--collect",
         action="store_true",
-        help="Estimate the P01 to P03 comparison or collect with --live",
+        help="Оценить расходы или отправить запросы с флагом --live",
     )
     parser.add_argument("--env", default=ROOT / ".env")
     parser.add_argument("--cache", type=Path, nargs="*", default=[])

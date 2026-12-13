@@ -1,10 +1,9 @@
-"""Run Stage 4 on stored scores. Offline estimation is the default."""
+"""Сравнение способов проверки цены. По умолчанию скрипт только оценивает расходы."""
 
 import argparse
 import csv
 import json
 import sys
-from collections import Counter
 from hashlib import sha256
 from pathlib import Path
 from random import Random
@@ -15,6 +14,7 @@ from matplotlib.figure import Figure
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 sys.path.insert(0, str(ROOT))
+from experiments.common import number, write_report
 from src.classical_ml.candidates import load_chats
 from src.data import read_predictions
 from src.hybrid.reviewer import (
@@ -209,230 +209,107 @@ def select(train, sample, pilot, cache):
     return winner, stats, pooled
 
 
-def quality(stats):
-    rows = [
-        "| Sample | ML | Reviewer | Δ, pp | Oracle | Oracle gain captured | Fixed | Harmed | Still Wrong | Invalid |",
-        "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
-    ]
-    for k, s in stats.items():
-        realized = (s["macro"] - s["base"]) / (s["oracle"] - s["base"])
+def review_comparison(folder, title, labels, stats, pooled, winner, intro, summary):
+    rows = []
+    for k, label in labels.items():
+        m = stats[k]
         rows.append(
-            f"| {k} | {s['base']:.2%} | {s['macro']:.2%} | {s['gain']:+.2f} | {s['oracle']:.2%} | "
-            f"{realized:.1%} | {s['fixed']} | {s['harmed']} | {s['still']} | {s['invalid']} ({s['invalid'] / s['n']:.2%}) |"
+            [
+                label,
+                number(m["macro"]),
+                m["fixed"],
+                m["harmed"],
+                m["invalid"],
+                number(pooled[k], "+.3f"),
+                number(m["cost"], ".3f"),
+            ]
         )
-    return "\n".join(rows)
-
-
-def resources(stats):
-    rows = [
-        "| Sample | Rows | Input | Output | ₽ | ₽ / chat | Mean, s | P95, s | Total, s |",
-        "|---|---:|---:|---:|---:|---:|---:|---:|---:|",
-    ]
-    for k, s in stats.items():
-        rows.append(
-            f"| {k} | {s['n']} | {s['tokens_in']} | {s['tokens_out']} | {s['cost']:.4f} | "
-            f"{s['cost'] / s['n']:.6f} | {s['mean']:.3f} | {s['p95']:.3f} | {s['seconds']:.1f} |"
-        )
-    return "\n".join(rows)
-
-
-def verticals(stats, full):
-    rows = ["| Sample | " + " | ".join(VERTICALS) + " |", "|---|---:|---:|---:|---:|"]
-
-    def add(k, values):
-        rows.append("| " + k + " | " + " | ".join(f"{v:.2%}" for v in values) + " |")
-
-    add("1500 · ML", stats["L01"]["verticals"][0])
-    for key, s in stats.items():
-        add("1500 · " + key, s["verticals"][1])
-    for split, s in full.items():
-        for label, values in zip(("ML", "Reviewer", "Oracle"), s["verticals"]):
-            add(split + " · " + label, values)
-    return "\n".join(rows)
-
-
-def report(stats, pooled, winner, full, selected, cache):
-    summary = {k + " · 1500": v for k, v in stats.items()} | full
-    spent = sum(float(r["cost_rub"]) for r in cache.values() if r["cached"] == "0")
-    types = Counter(
-        (
-            r["vertical"],
-            "missed price"
-            if r["validated_prediction"] == "NONE"
-            else "false price"
-            if r["target"] == "NONE"
-            else "different quote",
-        )
-        for r in selected["validation"]
-        if r["validated_prediction"] != r["target"]
-    )
-    errors = "\n".join(
-        f"| {v} | {reason} | {n} |" for (v, reason), n in types.most_common()
-    )
-    cohort = [
-        int(i)
-        for split, i, k in cache
-        if split == "train_oof" and k == winner and cache[split, i, k]["pilot"] == "1"
-    ]
-    train, top = load_split("train_oof")
-    early = Random(SEED).sample(top, 300)
-    comparisons = []
-    for part in (early, [i for i in cohort if i not in set(early)], cohort):
-        subset = [train[i] for i in part]
-        for k in PROMPTS:
-            items = [cache["train_oof", i, k] for i in part]
-            m = measure(subset, items)
-            comparisons.append(
-                f"| {len(part)} | {k} | {m['base']:.2%} | {m['macro']:.2%} | {measure(train, items)['gain']:+.3f} | {m['fixed']} | {m['harmed']} |"
-            )
-    table = "\n".join(comparisons)
-    doc = f"""# Reviewer selection
-
-R08 routes the highest-risk 20%. The initial random sample of 300 (seed 42) was extended by 1,200 from the remaining rows (seed 4201), without looking at labels. L01 receives the conversation, L02 adds candidates, L03 adds the ML prediction too. We select **{winner}** by the change on the entire Train OOF when replacing only the 1,500 sampled predictions. The first two blocks show sensitivity to sample size. They are disjoint. The third block pools them.
-
-| Rows | Input | ML | Reviewer | Full Train Δ (pp) | Fixed | Harmed |
-|---|---|---:|---:|---:|---:|---:|
-{table}
-
-The early ranking reversed on expansion. A larger number of fixes can coincide with a loss when the reviewer also introduces more false prices. The Stepik metric weights verticals equally and excludes correct NONE from the numerator. The full Train figures below include the selection sample. Only the winner was evaluated on Validation.
-
-{quality(summary)}
-
-## F1 by vertical
-
-{verticals(stats, full)}
-
-## Usage
-
-{resources(summary)}
-
-Costs include reused responses at original prices. This run spent {spent:.4f} RUB for {sum(r["cached"] == "0" for r in cache.values())} new calls, including the additional L01 Train rows already processed when the design changed. Those extra rows are excluded from the three-way comparison. Invalid quotes keep ML. The cache matches the full model input and generation settings.
-
-## Remaining errors among reviewed Validation rows
-
-| Vertical | Error | Count |
-|---|---|---:|
-{errors}
-
-A verbatim quote may still describe a seller price, a rejected amount or a fee. The next experiment tests filtering valid changes using grouped training data.
-
-![Reviewer comparison](results.png)
-"""
-    (HERE / "report.md").write_text(doc)
-
-
-def plot(stats, full, winner):
-    fig = Figure(figsize=(13, 9.4), facecolor="white")
-    ink, gray, teal, red, blue = "#15324b", "#4a6074", "#017466", "#b5472c", "#4269a6"
-    val = full["validation"]
-    fig.text(
-        0.06,
-        0.93,
-        "Buyer price review with Qwen 3.7 Flash",
-        weight="bold",
-        size=22,
-        color=ink,
-    )
-    fig.text(
-        0.06,
-        0.88,
-        f"Validation   ·   {winner}   /   Macro-F1   {val['base']:.2%} → {val['macro']:.2%}"
-        f"    /    Oracle   {val['oracle']:.2%}",
-        color=gray,
-        size=13,
-    )
-    for i, (title, names, values, colors, fmt) in enumerate(
+    write_report(
+        folder,
+        title,
+        intro,
         [
-            (
-                "Macro-F1 on 1,500 chats",
-                ["ML", *PROMPTS],
-                [stats[winner]["base"]] + [s["macro"] for s in stats.values()],
-                [gray] + [teal if k == winner else blue for k in PROMPTS],
-                ".2%",
-            ),
-            ("Fixed and harmed", list(PROMPTS), [], [], ".0f"),
-            ("Input and output tokens", list(PROMPTS), [], [], ".0f"),
-            (
-                "Cost, ₽",
-                list(PROMPTS),
-                [s["cost"] for s in stats.values()],
-                [teal if k == winner else blue for k in PROMPTS],
-                ".3f",
-            ),
-        ]
-    ):
-        x0 = 0.085 + (i % 2) * 0.49
-        y0 = 0.548 - (i // 2) * 0.36
-        ax = fig.add_axes([x0, y0, 0.365, 0.215])
-        ax.set_title(title, loc="left", size=14, weight="bold", color=ink, pad=14)
-        x = np.arange(len(names))
-        if i == 1:
-            for j, (k, color, label) in enumerate(
-                [("fixed", teal, "Fixed"), ("harmed", red, "Harmed")]
-            ):
-                bars = ax.bar(
-                    x + (j - 0.5) * 0.33,
-                    [s[k] for s in stats.values()],
-                    width=0.32,
-                    color=color,
-                    label=label,
-                )
-                ax.bar_label(bars, padding=3, color=ink, size=11)
-            ax.legend(frameon=False, ncol=2, loc="upper right", fontsize=10)
-            ax.set_ylim(
-                0, max(max(s["fixed"], s["harmed"]) for s in stats.values()) * 1.35
+            "Вариант",
+            "Macro-F1",
+            "Исправлено",
+            "Испорчено",
+            "Некорректных ответов",
+            "Прирост на всей обучающей выборке, п. п.",
+            "Стоимость, ₽",
+        ],
+        rows,
+        summary,
+    )
+    fig = Figure(figsize=(13, 6.4), layout="constrained")
+    panels = [
+        ("Качество на выбранных диалогах", ["macro"], ["Macro-F1"]),
+        ("Изменения ответов", ["fixed", "harmed"], ["Исправлено", "Испорчено"]),
+        ("Расход токенов", ["tokens_in", "tokens_out"], ["Запросы", "Ответы"]),
+        ("Стоимость проверки, ₽", ["cost"], ["Стоимость"]),
+    ]
+    for ax, (caption, keys, legends) in zip(fig.subplots(2, 2).flat, panels):
+        for j, key in enumerate(keys):
+            vals = [stats[k][key] for k in labels]
+            fmt = {"macro": ".2%", "cost": ".2f"}.get(key, ",d")
+            colors = (
+                ["#007d70" if k == winner else "#42688b" for k in labels]
+                if len(keys) == 1
+                else ["#007d70", "#b24b2a"][j]
             )
-        elif i == 2:
-            inputs = [s["tokens_in"] for s in stats.values()]
-            outputs = [s["tokens_out"] for s in stats.values()]
-            ax.bar(x, inputs, color=blue, width=0.56)
-            bars = ax.bar(x, outputs, bottom=inputs, color=teal, width=0.56)
+            y = np.arange(len(labels)) + (j - (len(keys) - 1) / 2) * 0.34
+            bars = ax.barh(
+                y,
+                vals,
+                height=0.30 if len(keys) > 1 else 0.5,
+                color=colors,
+                label=legends[j],
+            )
             ax.bar_label(
-                bars,
-                labels=[
-                    f"{a:,} + {b:,}".replace(",", " ") for a, b in zip(inputs, outputs)
-                ],
-                padding=5,
-                fontsize=10,
-                color=ink,
+                bars, labels=[number(v, fmt) for v in vals], padding=4, fontsize=9
             )
-            ax.set_ylim(0, max(inputs) * 1.25)
-        else:
-            bars = ax.bar(x, values, width=0.56, color=colors)
-            ax.bar_label(
-                bars,
-                labels=[format(v, fmt) for v in values],
-                padding=4,
-                color=ink,
-                fontsize=11,
-            )
-            ax.set_ylim(0, max(values) * 1.2)
-        ax.set_xticks(x, names)
-        ax.set_yticks([])
+        ax.set_yticks(range(len(labels)), list(labels.values()), fontsize=9)
+        ax.invert_yaxis()
+        ax.set_xticks([])
         ax.spines[:].set_visible(False)
-        ax.tick_params(length=0, pad=7, colors=gray, labelsize=11)
-    fig.text(
-        0.06,
-        0.09,
-        "L01   Chat only                 L02   Chat and candidates                 L03   Chat, candidates and ML prediction",
-        size=12,
-        weight="bold",
-        color=ink,
+        ax.tick_params(length=0)
+        ax.margins(x=0.29)
+        ax.set_title(caption, loc="left", weight="bold")
+        if len(keys) > 1:
+            ax.legend(
+                frameon=False,
+                ncol=2,
+                loc="upper center",
+                bbox_to_anchor=(0.5, 0),
+                fontsize=9,
+            )
+    fig.suptitle(title, weight="bold", size=15)
+    fig.savefig(folder / "results.png", dpi=150)
+
+
+def report(stats, pooled, winner, full):
+    labels = {
+        "L01": "Только диалог",
+        "L02": "Диалог и варианты цен",
+        "L03": "Диалог, варианты цен и исходный ответ",
+    }
+    v = full["validation"]
+    review_comparison(
+        HERE,
+        "Что показать Qwen 3.7 Flash при проверке цены",
+        labels,
+        stats,
+        pooled,
+        winner,
+        f"Из 20% диалогов с наибольшим риском ошибки случайно выбрали 1 500. На них классическая модель получила {number(stats[winner]['base'])} Macro-F1. Сравнили три способа передать информацию. Если ответ нарушал формат или цитаты не было у покупателя, сохраняли исходный ответ.",
+        f"На первых 300 диалогах лидировал вариант без подсказок. После расширения выборки лучший вариант — **{labels[winner].lower()}**. Только он повысил Macro-F1 на всей обучающей выборке, где остальные ответы оставили без изменений.\n\n"
+        f"На проверочной выборке число исправленных ошибок составило {v['fixed']}. При этом Qwen испортила {v['harmed']} верных ответов. Macro-F1 вырос с {number(v['base'])} до {number(v['macro'])}. При безошибочной проверке тех же диалогов можно было бы получить {number(v['oracle'])}.\n\n"
+        "Даже точная цитата может быть суммой доставки или повтором цены продавца. Поэтому отдельно проверили, [какие замены стоит принимать](../correction_acceptance/report.md).",
     )
-    fig.text(
-        0.06,
-        0.045,
-        "Matched comparison on 1,500 routed Train OOF chats. Only the selected reviewer runs on Validation.",
-        color=gray,
-        size=11,
-    )
-    fig.savefig(HERE / "results.png", dpi=130)
 
 
 def summarize(train, val, sample, pilot, rest, cache):
     winner, stats, pooled = select(train, sample, pilot, cache)
     jobs = pilot + [(winner, r, False) for r in rest]
-    all_responses = cache
     cache = {job_key(j): cache[job_key(j)] for j in jobs}
     if len(cache) != len(jobs):
         raise ValueError("Unexpected or incomplete cache")
@@ -489,19 +366,18 @@ def summarize(train, val, sample, pilot, rest, cache):
     (ART / "config.json").write_text(
         json.dumps(config, indent=2, ensure_ascii=False) + "\n"
     )
-    report(stats, pooled, winner, full, selected, all_responses)
-    plot(stats, full, winner)
+    report(stats, pooled, winner, full)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "--run", action="store_true", help="Use RouterAI for missing responses"
+        "--run", action="store_true", help="Запросить недостающие ответы через RouterAI"
     )
     parser.add_argument(
         "--report-only",
         action="store_true",
-        help="Read the two cached CSV files offline",
+        help="Построить отчёт по сохранённым ответам без запросов к API",
     )
     parser.add_argument("--env", type=Path, default=ROOT / ".env")
     parser.add_argument("--workers", type=int, default=16)

@@ -63,13 +63,18 @@ def export(train, val, test, oof, pred, answers):
     meta["baseline_macro_f1"] = 0.8449201469175363
     submit(test, [r["prediction"] for r in answers], ART / "answer.csv")
     file.write_text(json.dumps(meta, indent=2) + "\n")
+    plot(meta)
+    print([x["macro_f1"] for x in meta["metrics"].values()])
+
+
+def plot(meta):
     fig = Figure(figsize=(9, 4.4), layout="constrained")
     ax = fig.subplots()
     for j, (name, y) in enumerate(
         [
-            ("Original benchmark", meta["baseline_macro_f1"]),
-            ("Prior classical", 0.8587691835561699),
-            ("Current classical", meta["metrics"]["validation"]["macro_f1"]),
+            ("Исходная модель", meta["baseline_macro_f1"]),
+            ("До доработки", 0.8587691835561699),
+            ("После доработки", meta["metrics"]["validation"]["macro_f1"]),
         ]
     ):
         ax.barh(
@@ -79,10 +84,9 @@ def export(train, val, test, oof, pred, answers):
     ax.set_xlim(0, 100)
     ax.spines[:].set_visible(False)
     ax.set_title(
-        "Validation   /   Exact buyer quote Macro-F1", loc="left", weight="bold"
+        "Поиск цены на проверочной выборке · Macro-F1", loc="left", weight="bold"
     )
     fig.savefig(ART / "results.png", dpi=150)
-    print([x["macro_f1"] for x in meta["metrics"].values()])
 
 
 if __name__ == "__main__":

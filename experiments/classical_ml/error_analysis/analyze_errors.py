@@ -16,7 +16,7 @@ sys.path.insert(0, str(ROOT))
 
 from src.data import read_predictions
 from src.classical_ml.candidates import Chat, normalize_price
-from experiments.common import write_json
+from experiments.common import write_json, number, write_report
 from src.classical_ml.candidates import fingerprint, load_chats
 
 
@@ -311,175 +311,84 @@ def signals(row):
         yield "Candidates scoring at least 0.25 in different messages"
 
 
+TYPES = dict(
+    zip(
+        CATEGORIES,
+        ["Лишняя цена", "Пропущенная цена", "Другая сумма", "Неточная цитата"],
+    )
+)
+CONTEXT = {
+    "Price clarification": "Уточнение цены",
+    "Ambiguous context": "Неоднозначная фраза",
+    "Short reply": "Короткий ответ",
+    "Other or previous price": "Чужая или прежняя цена",
+    "Competing offers": "Несколько предложений",
+    "Missed deal": "Нераспознанный торг",
+    "Non-price number": "Число без связи с ценой",
+}
+
+
 def plot(rows, errors):
-    navy, gray = "#142e48", "#466077"
-    colors = ["#215f9c", "#b8560f", "#068078", "#7954a6"]
-    counts = Counter(e["category"] for e in errors)
-    reasons = Counter(e["reason"] for e in errors)
-    totals = Counter(r["vertical"] for r in rows)
-    fig = plt.figure(figsize=(14, 11), facecolor="white")
-    fig.text(
-        0.045,
-        0.94,
-        "Buyer price extraction errors",
-        fontsize=23,
-        weight="bold",
-        color=navy,
-    )
-    fig.text(
-        0.045,
-        0.896,
-        f"Train · 4 OOF folds    /    {len(errors)} errors in {len(rows)} chats    /    "
-        f"{len(errors) / len(rows):.2%} disagreement",
-        fontsize=13,
-        color=gray,
-    )
-    for j, key in enumerate(CATEGORIES):
-        x = 0.045 + j * 0.235
-        fig.text(x, 0.83, key, color=colors[j], weight="bold", fontsize=14)
-        fig.text(x, 0.78, str(counts[key]), color=navy, fontsize=23, weight="bold")
-        fig.text(
-            x + 0.067,
-            0.783,
-            f"{counts[key] / len(errors):.1%}",
-            color=gray,
-            fontsize=12,
+    fig, axes = plt.subplots(1, 3, figsize=(15, 4.6), layout="constrained")
+    fig.suptitle("Где ошибается классическая модель", weight="bold", size=16)
+    for ax, field, labels, title in zip(
+        axes,
+        ["category", "reason", "vertical"],
+        [
+            TYPES,
+            CONTEXT,
+            dict(zip(VERTICALS, ["Товары", "Транспорт", "Недвижимость", "Услуги"])),
+        ],
+        ["Тип ошибки", "Частые ситуации", "Категория объявления"],
+    ):
+        counts = Counter(e[field] for e in errors)
+        bars = ax.barh(
+            list(labels.values()),
+            [counts[k] for k in labels],
+            color="#32618b",
+            height=0.6,
         )
-
-    def bars(ax, keys, field, descriptions):
-        ax.set_axis_off()
-        ax.set_ylim(len(keys) - 0.5, -0.5)
-        ax.set_xlim(0, max(Counter(e[field] for e in errors).values()) * 1.045)
-        for j, key in enumerate(keys):
-            values = Counter(e["category"] for e in errors if e[field] == key)
-            left = 0
-            for color, category in zip(colors, CATEGORIES):
-                n = values[category]
-                ax.barh(j, n, left=left, height=0.60, color=color)
-                if field == "vertical" and n:
-                    ax.text(
-                        left + n / 2,
-                        j,
-                        str(n),
-                        ha="center",
-                        va="center",
-                        color="white",
-                        fontsize=9,
-                    )
-                left += n
-            ax.text(
-                -0.025,
-                j,
-                key,
-                transform=ax.get_yaxis_transform(),
-                ha="right",
-                va="center",
-                color=navy,
-                fontsize=11,
-            )
-            ax.text(
-                1,
-                j,
-                descriptions[key],
-                transform=ax.get_yaxis_transform(),
-                color=navy,
-                va="center",
-                fontsize=11,
-                weight="bold",
-            )
-
-    fig.text(0.045, 0.716, "Errors by vertical", fontsize=15, color=navy, weight="bold")
-    fig.text(0.816, 0.716, "Count / share", color=gray, fontsize=10)
-    verticals = Counter(e["vertical"] for e in errors)
-    bars(
-        fig.add_axes([0.321, 0.563, 0.495, 0.133]),
-        VERTICALS,
-        "vertical",
-        {v: f"{verticals[v]}   /   {verticals[v] / totals[v]:.2%}" for v in VERTICALS},
-    )
-    fig.text(
-        0.045, 0.507, "Likely cause or context", fontsize=15, color=navy, weight="bold"
-    )
-    ordered = [label for label, _ in reasons.most_common()]
-    for i, labels in enumerate([ordered[:12], ordered[12:]]):
-        bars(
-            fig.add_axes([0.266 + i * 0.48, 0.091, 0.164, 0.389]),
-            labels,
-            "reason",
-            reasons,
-        )
-    fig.text(
-        0.045,
-        0.04,
-        "Colors represent error categories. Each error has one primary context.",
-        fontsize=11,
-        color=gray,
-    )
-    fig.savefig(HERE / "results.png", dpi=160)
+        ax.bar_label(bars, padding=4)
+        ax.invert_yaxis()
+        ax.set_title(title, weight="bold", pad=12)
+        ax.spines[:].set_visible(False)
+        ax.set_xticks([])
+        ax.tick_params(length=0)
+        ax.margins(x=0.18)
+    fig.savefig(HERE / "results.png", dpi=150)
     plt.close(fig)
 
 
 def report(rows, errors):
-    total = Counter(s for r in rows for s in signals(r))
-    missed = Counter(s for r in errors for s in signals(r))
-    slices = "\n".join(
-        f"| {s} | {missed[s]} / {total[s]} | {missed[s] / total[s]:.1%} |"
-        for s in sorted(total, key=lambda s: missed[s] / total[s], reverse=True)
-    )
-    by_rank = []
-    for category in CATEGORIES + ["All with a price"]:
-        group = [
-            e
-            for e in errors
-            if (
-                e["target"] != "NONE"
-                if category == "All with a price"
-                else e["category"] == category
-            )
-        ]
-        ranks = Counter(e["gold_rank"] for e in group)
+    table = []
+    for category, label in TYPES.items():
+        ranks = Counter(e["gold_rank"] for e in errors if e["category"] == category)
         positions = [
             ranks[1],
             ranks[2],
-            ranks[3],
-            sum(n for k, n in ranks.items() if k and k > 3),
+            sum(n for k, n in ranks.items() if k and k > 2),
             ranks[None],
         ]
-        cells = (
-            " | ".join(map(str, positions))
-            if category != "False Positive"
-            else "— | — | — | — | —"
+        table.append(
+            [
+                label,
+                sum(ranks.values()),
+                *(["—"] * 4 if category == "False Positive" else positions),
+            ]
         )
-        by_rank.append(f"| {category} | {len(group)} | {cells} |")
-    table = "\n".join(by_rank)
-    topics = Counter(e["reason"] for e in errors)
-    ordered = "\n".join(f"| {key} | {num} |" for key, num in topics.most_common())
-    seen = sum(e["source"] == "prior review" for e in errors)
-    document = f"""# Price extraction errors
-
-There are {len(errors)} mismatches in {len(rows)} Train OOF chats ({len(errors) / len(rows):.2%}). Ranks refer to the quote list before the extra Goods confirmation.
-
-| Type | Count | 1 | 2 | 3 | Lower | Absent |
-|---|---:|---:|---:|---:|---:|---:|
-{table}
-
-We matched {seen} cases to previous human-readable reviews by conversation, prediction and label. The remaining {len(errors) - seen} cases use context cues with spot checks. The categories describe plausible explanations. Some examples remain ambiguous.
-
-| Context | Count |
-|---|---:|
-{ordered}
-
-In one Realty conversation the model treated a viewing time as an offer. Another buyer offered immediate collection but the Goods confirmation rejected the quote. Competing offers also misled the ranker. A reviewer can inspect neighboring turns and repair boundaries. Conflicting labels and missing source quotes limit recovery.
-
-## Router signals
-
-| Signal | Errors / chats | Rate |
-|---|---:|---:|
-{slices}
-
-![Results](results.png)
-"""
-    (HERE / "report.md").write_text(document, encoding="utf-8")
+    total = sum(row[1] for row in table[1:])
+    first = sum(row[2] + row[3] for row in table[1:])
+    absent = sum(row[-1] for row in table[1:])
+    write_report(
+        HERE,
+        "Почему модель ошибается при выборе цены",
+        f"На обучающей выборке модель ошиблась в {number(len(errors), ',d')} из {number(len(rows), ',d')} диалогов ({number(len(errors) / len(rows))}). Каждый диалог проверяли на модели, которая его не видела при обучении. В таблице показано, на каком месте среди вариантов стояла правильная цитата до окончательной проверки.",
+        ["Ошибка", "Всего", "Первое", "Второе", "Ниже", "Нет в списке"],
+        table,
+        f"Из {total} ошибок с известной ценой в {first} случаях нужная цитата была среди двух лучших вариантов. Число пропусков на этапе поиска вариантов — {absent}. Поэтому при перепроверке важно разрешить поиск новой цитаты.\n\n"
+        "В переписке о недвижимости модель приняла время просмотра за цену. В товарах она отклонила предложение покупателя, готового сразу забрать вещь. Полезно учитывать соседние реплики, автора суммы и ход торга.\n\n"
+        "Ситуации на графике определены по разбору примеров и признакам текста. У коротких ответов причина ошибки часто неоднозначна.",
+    )
 
 
 if __name__ == "__main__":

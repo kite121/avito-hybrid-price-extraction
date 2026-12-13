@@ -1,9 +1,9 @@
-# Selecting a reviewer
+# Почему выбрали Qwen 3.7 Flash
 
-These historical experiments use smaller samples and different prompts from the routed evaluation. They were reconstructed from aggregate records. No extra inference was performed for the historical comparisons.
+На 300 диалогах Qwen 3.7 Flash без режима рассуждений показала 93,01% Macro-F1. 95% запросов завершились за 1,51 секунды или быстрее. При включённых рассуждениях качество выросло до 93,75%, а время для 95% запросов — до 18,23 секунды.
 
-On dev300, Qwen 3.7 Flash with reasoning off scored 93.01% using 247,908 tokens and 0.847 RUB with p95 of 1.51 s. With reasoning on, it reached 93.75% using 505,464 tokens and 4.470 RUB with p95 of 18.23 s. Qwen4 35B reached 94.43% at 1.120 RUB. DeepSeek Flash was cheaper at 0.658 RUB with 90.82%. The fast, reasoning-free Qwen configuration was fixed before the hybrid research.
+Сокращение переписки иногда приводило к потере контекста. Вторая языковая модель тоже могла испортить правильный ответ. Поэтому в итоговой версии одна модель получает полный текст только выбранных диалогов.
 
-The Gemma 26B second pass with v02 on dev300 fixed three cases and harmed one, gaining 0.42 pp for 0.812 RUB extra. The gain varied across smaller runs. On pilot50 the rule selector reduced cost for Qwen 3.7 at equal F1, but hurt the 35B model. Adding Ministral 3B to the latter raised combined tokens from 41,852 to 48,935 and cost from 0.119 to 0.213 RUB. The final reviewer receives full context with no separate judge or selector.
+Это предварительные опыты на небольших выборках. Их оценки нельзя напрямую сравнивать с результатом на всей проверочной выборке.
 
-[Model comparison](../../experiments/llm/model_comparison/report.md) · [Judge](../../experiments/llm/judge_comparison/report.md) · [Context](../../experiments/llm/context_optimization/report.md)
+[Сравнение моделей](../../experiments/llm/model_comparison/report.md) · [Сокращение переписки](../../experiments/llm/context_optimization/report.md) · [Проверка второй моделью](../../experiments/llm/judge_comparison/report.md)

@@ -14,36 +14,25 @@ if __name__ == "__main__":
         "judge_comparison",
         lambda source: read(source / "research/judge_comparison.csv"),
     )
-    labels = [
-        r["id"]
-        .replace("archive_", "")
-        .replace("-judge", "")
-        .replace("judge_", "Gemma ")
-        for r in rows
-    ]
+    models = {
+        "archive_claude-haiku-5.5": "Claude Haiku 5.5",
+        "archive_deepseek-flash-judge": "DeepSeek Flash",
+        "archive_gemma-4-26b": "Gemma 4 26B",
+        "archive_glm-5.3-flash": "GLM 5.3 Flash",
+        "archive_qwen-35b-judge": "Qwen4 35B",
+    }
+    by_id = {r["id"]: r for r in rows}
     metrics = [
-        ("macro_f1_delta", "Macro-F1 change (pp)", 100, "+.2f"),
-        ("fixed", "Fixed", 1, ".0f"),
-        ("harmed", "Harmed", 1, ".0f"),
-        ("additional_rub", "Extra cost (RUB)", 1, ".3f"),
+        ("macro_f1_delta", "Изменение Macro-F1, п. п.", 100, "+.2f"),
+        ("fixed", "Исправлено ошибок", 1, ".0f"),
+        ("harmed", "Испорчено ответов", 1, ".0f"),
+        ("additional_tokens", "Дополнительные токены", 1, ".0f"),
     ]
-    details = [
-        "| Judge | Sample | Before (%) | After (%) | Extra tokens | Chain cost (RUB) |",
-        "|---|---|---:|---:|---:|---:|",
-    ]
-    for label, r in zip(labels, rows):
-        cost = f"{float(r['pipeline_cost_rub']):.3f}" if r["pipeline_cost_rub"] else "—"
-        details.append(
-            f"| {label} | {r['dataset']} | {100 * float(r['baseline_f1']):.2f} | {100 * float(r['macro_f1']):.2f} | {r['additional_tokens']} | {cost} |"
-        )
     comparison(
         HERE,
-        "Second opinion on Qwen4 35B  /  pilot50 and dev300",
-        labels,
-        rows,
+        "Помогает ли повторная проверка ответа Qwen4 35B",
+        list(models.values()),
+        [by_id[key] for key in models],
         metrics,
-        "\n".join(details)
-        + """
-
-The first five rows share an original pilot of 50 examples. Gemma 26B gained two fixes and introduced one error. On the faster primary configuration, all three Gemma prompts lost quality on pilot50. On dev300, v02 gained 0.42 pp for 218,487 extra tokens and 0.812 RUB. The final pipeline omits this stage.""",
+        "На 50 диалогах только Gemma улучшила результат. Три другие инструкции для неё на такой же выборке снизили Macro-F1 на 1,67–4,77 процентного пункта.\n\nНа 300 диалогах Gemma исправила три ошибки и испортила один ответ. Прирост составил 0,42 процентного пункта за 218 487 дополнительных токенов. В итоговой системе решение о замене принимает CatBoost.",
     )

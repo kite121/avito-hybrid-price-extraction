@@ -16,7 +16,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 sys.path.insert(0, str(ROOT))
 
-from experiments.common import write_csv
+from experiments.common import write_csv, number, write_report
 from src.classical_ml.training import without_matches
 from src.classical_ml.candidates import load_chats, split_groups
 from src.data import read_predictions
@@ -26,10 +26,10 @@ from src.metrics import VERTICALS, stepik_score
 DATA = ROOT / "data/hybrid/correction_acceptance"
 ART = ROOT / "artifacts/hybrid/acceptance"
 NAMES = {
-    "A00": "Keep ML",
-    "A01": "Always Accept",
-    "A02": "Rules",
-    "A03": "Logistic Regression",
+    "A00": "Сохранить ответ",
+    "A01": "Все замены",
+    "A02": "Правила",
+    "A03": "Логистическая регрессия",
     "A04": "CatBoost",
 }
 FOLDS = (0, 1, 2, 3)
@@ -360,31 +360,6 @@ def compare():
     return candidates, results, chosen, deploy, importance
 
 
-def table(results):
-    base = results["A00"]["metrics"]["macro"]
-    always = results["A01"]["metrics"]["macro"]
-    rows = [
-        "| Policy | Macro-F1 | Δ ML, pp | Δ A01, pp | Fixed | Harmed | Accepted | Acceptance Rate | Correction Precision |",
-        "|---|---:|---:|---:|---:|---:|---:|---:|---:|",
-    ]
-    by_vertical = [
-        "| Policy | " + " | ".join(VERTICALS) + " |",
-        "|---|---:|---:|---:|---:|",
-    ]
-    for name, c in results.items():
-        m = c["metrics"]
-        f = m["macro"]
-        precision = "—" if m["precision"] is None else f"{m['precision']:.2%}"
-        rows.append(
-            f"| {name} · {NAMES[name]} | {f:.3%} | {100 * (f - base):+.3f} | {100 * (f - always):+.3f} | "
-            f"{m['fixed']} | {m['harmed']} | {m['accepted']} | {m['rate']:.2%} | {precision} |"
-        )
-        by_vertical.append(
-            f"| {name} | " + " | ".join(f"{v:.3%}" for v in m["verticals"]) + " |"
-        )
-    return "\n".join(rows + ["", "### F1 by vertical", ""] + by_vertical)
-
-
 def plot(candidates, validation, chosen, deploy):
     from matplotlib.ticker import PercentFormatter
 
@@ -397,15 +372,15 @@ def plot(candidates, validation, chosen, deploy):
     )
     fig = Figure(figsize=(13, 9.3), facecolor="white")
     fig.text(
-        0.055, 0.93, "When to accept a correction", color=navy, weight="bold", size=22
+        0.055, 0.93, "Когда принимать исправление", color=navy, weight="bold", size=22
     )
     v = validation[chosen]["metrics"]
     a = validation["A01"]["metrics"]
     fig.text(
         0.055,
         0.875,
-        f"Validation   /   accept all   {a['macro']:.3%}     ·     "
-        f"{chosen}   {v['macro']:.3%}     ·     Δ   {100 * (v['macro'] - a['macro']):+.3f} pp",
+        f"Проверочная выборка   ·   Все замены   {a['macro']:.3%}     ·     "
+        f"{NAMES[chosen]}   {v['macro']:.3%}     ·     Δ   {100 * (v['macro'] - a['macro']):+.3f} п. п.",
         size=13,
         color=gray,
     )
@@ -413,9 +388,9 @@ def plot(candidates, validation, chosen, deploy):
     bx = fig.add_axes([0.565, 0.54, 0.38, 0.23])
     cx = fig.add_axes([0.09, 0.125, 0.855, 0.26])
     for axis, title in [
-        (ax, "Macro-F1 on Train OOF"),
-        (bx, "Changes on Train OOF"),
-        (cx, "Macro-F1 by acceptance cutoff on Train OOF"),
+        (ax, "Macro-F1 при обучении"),
+        (bx, "Замены при обучении"),
+        (cx, "Как порог принятия замены влияет на Macro-F1"),
     ]:
         axis.set_title(title, loc="left", size=14, pad=14, color=navy, weight="bold")
         axis.spines[:].set_visible(False)
@@ -439,11 +414,31 @@ def plot(candidates, validation, chosen, deploy):
             size=10,
         )
     ax.set_xlim(-0.48, 4.48)
-    ax.set_xticks(x, list(candidates))
+    ax.set_xticks(
+        x,
+        [
+            "Без\nзамен",
+            "Все\nзамены",
+            "Правила",
+            "Логистическая\nрегрессия",
+            "CatBoost",
+        ],
+        fontsize=8,
+    )
     ax.yaxis.set_major_formatter(PercentFormatter(1, decimals=0))
-    bx.set_xticks(x, list(candidates))
+    bx.set_xticks(
+        x,
+        [
+            "Без\nзамен",
+            "Все\nзамены",
+            "Правила",
+            "Логистическая\nрегрессия",
+            "CatBoost",
+        ],
+        fontsize=8,
+    )
     for j, (k, color, label) in enumerate(
-        [("fixed", green, "Fixed"), ("harmed", orange, "Harmed")]
+        [("fixed", green, "Исправлено"), ("harmed", orange, "Испорчено")]
     ):
         bars = bx.bar(
             x + (j - 0.5) * 0.37,
@@ -458,11 +453,11 @@ def plot(candidates, validation, chosen, deploy):
     for name, color in zip(("A02", "A03", "A04"), (orange, green, blue)):
         c = candidates[name]
         cuts, macro = c["outer_curve"]
-        cx.plot(cuts, macro, color=color, lw=1.8, label=name + " · " + NAMES[name])
+        cx.plot(cuts, macro, color=color, lw=1.8, label=NAMES[name])
 
     cx.axhline(
         candidates["A01"]["metrics"]["macro"],
-        label="A01 · Always Accept",
+        label="Все замены",
         ls="--",
         color=gray,
         lw=1,
@@ -480,7 +475,7 @@ def plot(candidates, validation, chosen, deploy):
     fig.text(
         0.055,
         0.019,
-        "Top panels show outer folds. Curves show one shared cutoff applied to the outer-fold scores.",
+        "Для каждой точки на кривой применяли один и тот же порог ко всем группам обучающей выборки.",
         fontsize=10,
         color=gray,
     )
@@ -488,57 +483,39 @@ def plot(candidates, validation, chosen, deploy):
 
 
 def report(candidates, validation, chosen, deploy, importance):
-    a = validation["A01"]["metrics"]
-    b = validation[chosen]["metrics"]
-    cv = candidates[chosen]["metrics"]
-    gain = 100 * (b["macro"] - a["macro"])
-    params = []
-    for k in ("A02", "A03", "A04"):
-        c = candidates[k]
-        desc = (
-            ", ".join(f"{key}={value}" for key, value in c["params"].items())
-            or "Fixed weights"
+    rows = []
+    for k, c in candidates.items():
+        m = c["metrics"]
+        rows.append(
+            [
+                NAMES[k],
+                number(m["macro"]),
+                m["fixed"],
+                m["harmed"],
+                m["accepted"],
+                number(m["rate"]),
+                number(m["precision"]) if m["accepted"] else "—",
+            ]
         )
-        params.append(f"| {k} | {desc} | {c['threshold']:.8f} | {c['tuned']:.3%} |")
-    if importance:
-        method = (
-            "Коэффициенты Logistic Regression после стандартизации, по убыванию абсолютной величины. Положительные значения повышают балл принятия, отрицательные снижают его."
-            if chosen == "A03"
-            else "CatBoost PredictionValuesChange in percent."
-        )
-        weights = "\n".join(f"| `{k}` | {v:.4f} |" for k, v in importance[:12])
-        description = f"{method} Correlated features may share importance.\n\n| Feature | Weight |\n|---|---:|\n{weights}"
-    else:
-        description = "У выбранного решения нет обучаемых весов."
-    doc = f"""# Stage 5. Correction acceptance
-
-Nested grouped cross-validation selected **{chosen}** at {cv["macro"]:.3%} on eligible Train rows. A single operating threshold and model parameters were then selected on pooled OOF scores. The decision to retain a filter requires a gain over both simple policies on Validation. The resulting policy is **{deploy}**.
-
-## Train OOF excluding pilot groups
-
-{table(candidates)}
-
-## Full Validation
-
-{table(validation)}
-
-The selected candidate accepted {b["accepted"]} of {a["accepted"]} changes. It prevented {a["harmed"] - b["harmed"]} harmful edits and missed {a["fixed"] - b["fixed"]} successful changes relative to accepting every valid correction. The change in macro-F1 was {gain:+.3f} percentage points.
-
-## Threshold search
-
-| Method | Parameters | Cutoff | Pooled Train F1 |
-|---|---|---:|---:|
-{chr(10).join(params)}
-
-Thirty-six logistic settings and 36 sampled CatBoost settings were evaluated. The objective uses exact quote counts over all eligible dialogues, retaining the original prediction for all unchanged rows. Pilot groups are excluded from evaluation and tuning. The final fit includes all changed training rows.
-
-## Feature weights
-
-{description}
-
-![Results](results.png)
-"""
-    (HERE / "report.md").write_text(doc)
+    all_changes = validation["A01"]["metrics"]
+    result = validation[deploy]["metrics"]
+    write_report(
+        HERE,
+        "Когда принимать исправление Qwen",
+        "Сравнили пять способов отбора замен на обучающих данных. Из оценки исключили диалоги, на которых выбирали инструкцию, и похожие переписки. Доля принятых замен считается среди допустимых предложений, отличающихся от исходного ответа.",
+        [
+            "Способ",
+            "Macro-F1",
+            "Исправлено",
+            "Испорчено",
+            "Принято",
+            "Доля принятых",
+            "Точность замен",
+        ],
+        rows,
+        f"По результатам проверки на четырёх группах выбрали **{NAMES[chosen]}**. При решении полезны длина цитаты, её место в списке возможных цен и уверенность классической модели.\n\n"
+        f"На отдельной проверочной выборке фильтр принял {result['accepted']} из {all_changes['accepted']} замен. Он предотвратил {all_changes['harmed'] - result['harmed']} ошибочных замен и отклонил {all_changes['fixed'] - result['fixed']} полезных. Macro-F1 вырос с {number(all_changes['macro'])} до {number(result['macro'])}. [Параметры модели и порог](../../../artifacts/hybrid/acceptance/config.json).",
+    )
 
 
 if __name__ == "__main__":

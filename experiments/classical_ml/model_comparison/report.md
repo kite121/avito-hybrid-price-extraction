@@ -1,18 +1,16 @@
-# Validation comparison
+# Как контекст торга помогает выбрать цену
 
-| Model | Goods | Transport | Realty | Services | Macro-F1 |
+Когда покупатель и продавец называют разные суммы, важно знать, кто предложил каждую цену и как ответил собеседник. Сравнили четыре способа выбора цитаты на 3 621 проверочном диалоге без языковой модели.
+
+| Способ | Товары | Транспорт | Недвижимость | Услуги | Macro-F1 |
 |---|---:|---:|---:|---:|---:|
-| Previous Classical ML | 93.930 | 92.558 | 84.639 | 72.381 | 85.877 |
-| Two general rankers | 91.601 | 92.485 | 85.266 | 74.227 | 85.895 |
-| Short Goods context and trade ranker | 92.994 | 93.378 | 85.266 | 74.227 | 86.466 |
-| Seller response and confirmation | 93.720 | 93.746 | 85.266 | 74.227 | 86.740 |
+| Предыдущая классическая модель | 93,93% | 92,56% | 84,64% | 72,38% | 85,88% |
+| Две модели для оценки цитат | 91,60% | 92,49% | 85,27% | 74,23% | 85,90% |
+| Учёт торга и ближайших реплик в товарах | 92,99% | 93,38% | 85,27% | 74,23% | 86,47% |
+| Учёт ответа продавца и дополнительная проверка цены | 93,72% | 93,75% | 85,27% | 74,23% | **86,74%** |
 
-All values are percentages. Exact-match F1 is twice the number of correct non-NONE quotes divided by the combined number of predicted and labeled prices per vertical. Macro-F1 is the unweighted mean. No reviewer calls contributed to these scores.
+В транспорте число точных ответов выросло с 684 до 697. В товарах модель реже называла лишнюю цену, но пропустила три дополнительных предложения. Для дальнейшей проверки выбрали последний вариант по среднему F1 четырёх категорий.
 
-A buyer can first offer one amount and later raise it. Another dialogue might contain the same two amounts with the higher one coming from the seller. The new branch encodes the speaker, the response and price ratios. In Goods the confirmation step reduces false alarms but can reject true offers. The model found 291 of 315 prices with 306 guesses in Goods, versus 294 with 311 guesses previously. Transport improved from 684 to 697 exact matches.
+![Качество до и после доработки](results.png)
 
-Grouped Train OOF Macro-F1 went from 82.833% to 84.294%. These folds informed thresholds, and Validation was checked repeatedly to compare architectures. Neither is an untouched test of generalization.
-
-Run `python experiments/classical_ml/model_comparison/compare.py` from the root to reproduce the paired comparison and chart from aggregate joint counts. Each bin records vertical, target presence, previous price presence and hit, new price presence and hit, and its frequency. No group repeated in Validation. With 20,000 stratified paired bootstrap samples and 20,000 paired swaps, seed 42, the difference was +0.863 percentage points, 95% interval [−1.908, +3.605], two-sided p=0.5414. This does not establish superiority or non-inferiority.
-
-![Previous and current validation results](results.png)
+Разница между первой и последней версиями составила 0,86 процентного пункта. При повторном формировании выборки 95%-й интервал для разницы составил от −1,91 до +3,61 пункта. По этим данным нельзя уверенно утверждать, что преимущество сохранится.

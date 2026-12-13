@@ -20,3 +20,25 @@ def write_csv(path: Path, rows: list[dict], fields: list[str] | None = None) -> 
         writer = csv.DictWriter(file, fieldnames=fields)
         writer.writeheader()
         writer.writerows(rows)
+
+
+def number(value, spec=".2%"):
+    return format(value, spec).replace(",", " ").replace(".", ",")
+
+
+def write_report(folder, title, intro, headings, rows, summary):
+    lines = [
+        f"# {title}",
+        "",
+        intro,
+        "",
+        "| " + " | ".join(headings) + " |",
+        "|---|" + "---:|" * (len(headings) - 1),
+        *("| " + " | ".join(map(str, row)) + " |" for row in rows),
+        "",
+        summary,
+        "",
+        f"![{title}](results.png)",
+        "",
+    ]
+    (folder / "report.md").write_text("\n".join(lines), encoding="utf-8")

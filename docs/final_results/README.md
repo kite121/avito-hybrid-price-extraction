@@ -1,11 +1,17 @@
-# Final · Hybrid 20%
+# Качество по категориям
 
-F02 uses a 20% quota and the original P01 reviewer with the Stage 5 acceptance model. Its Validation Macro-F1 is 88.250%. Test includes 669 reviews, 138 accepted corrections, 375,308 input tokens and 4,886 output tokens. Equivalent inference cost is 1.280 RUB. Training reviews cost about 7.389 RUB before reuse.
+Языковая модель проверила 724 ответа из 3 621. После отбора исправлений Macro-F1 вырос на **1,51 процентного пункта**.
 
-The A04 CatBoost filter accepts a proposed correction at a score of 0.35251436486402854 or higher. All other predictions remain unchanged. The final Test CSV contains 1,261 prices and 2,088 NONE values. The test set has no public labels.
+| Категория | Классическая модель | После проверки и отбора исправлений |
+|---|---:|---:|
+| Товары | 93,72% | 93,23% |
+| Транспорт | 93,75% | 94,76% |
+| Недвижимость | 85,27% | 88,54% |
+| Услуги | 74,23% | 76,47% |
+| **Macro-F1** | **86,74%** | **88,25%** |
 
-![Validation scores](../../artifacts/hybrid/final/results.png)
+Самый большой прирост получился в недвижимости. В товарах качество немного снизилось. Всего система исправила 62 ошибки и испортила 37 верных ответов. Проверка стоила 1,39 ₽ по тарифам на момент запросов.
 
-![F1 by vertical](../../experiments/hybrid/final_optimization/results.png)
+В тестовом файле 3 349 строк. В 1 261 строке указана цена, в 2 088 — `NONE`. Эталонные ответы теста недоступны.
 
-[Quality and cost](../../experiments/hybrid/final_optimization/report.md) · [Statistical tests](../statistical_analysis/README.md)
+[Сравнение способов проверки](../../experiments/hybrid/final_optimization/report.md) · [Надёжность выводов](../statistical_analysis/README.md)

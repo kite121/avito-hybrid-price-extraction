@@ -1,64 +1,42 @@
-# Buyer price extraction · Final
+# Какую цену предложил покупатель?
 
-Return the highest active offer made by the buyer as an exact quote, or `NONE`. The Final Hybrid Pipeline (F02) achieves **88.250% Validation Macro-F1**. It uses R08 to select 20% of dialogues, P01 for every vertical, and A04 to filter corrections.
+По переписке на Авито модель находит максимальную сумму, которую покупатель готов заплатить. Ответ — точная цитата из его сообщения или `NONE`, если он не назвал свою цену.
 
-## Quick start
+Например, в сообщении «В объявлении 15 000, за 12 тысяч заберу сегодня» ответом будет **12 тысяч**.
 
-Use Python 3.13. Put the original `train.csv`, `val.csv` and `test.csv` in `data/original/`. Place the private Stepik `.env` next to `final.py` and set a dedicated RouterAI key before live execution. The template contains no credential. The default run submits selected chats to RouterAI and incurs charges.
+## Как получить answer.csv
+
+Понадобятся Python 3.13, исходные данные конкурса и ключ RouterAI.
+
+1. Поместите `train.csv`, `val.csv` и `test.csv` в папку `data/original/`.
+2. Скопируйте [шаблон настроек](.env_example) в `.env` рядом с `final.py` и заполните `LLM_API_KEY`. Храните ключ и переписки вне Git.
+3. Запустите две команды в корне проекта.
 
 ```bash
 python -m pip install -r requirements.txt
 python final.py
 ```
 
-The output is `answer.csv`. Use `python final.py --hybrid estimate` for a local cost estimate, or `python final.py --classical-only` for standalone ML. See [reproduction](docs/reproduction/README.md) for caching, costs and offline checks.
+[Скрипт запуска](final.py) обучит модели и запишет `answer.csv` в корень проекта. **Запросы к RouterAI платные.** Сервис получает текст выбранных диалогов. [Как оценить расходы или запустить без API](docs/reproduction/README.md).
 
-## Architecture
+## Как работает решение
 
-```mermaid
-flowchart LR
-    A[Dialogue] --> B[Optimized Classical ML]
-    B --> C{R08 top 20%}
-    C -->|No| D[Keep ML]
-    C -->|Yes| E[Qwen 3.7 Flash]
-    E --> F{Valid change and A04 accepts}
-    F -->|No| D
-    F -->|Yes| G[Use reviewed quote or NONE]
-```
+1. Классическая модель находит суммы в сообщениях покупателя. По контексту она отличает предложение от скидки, доставки или цены из объявления.
+2. Если несколько сумм выглядят одинаково убедительно, риск ошибки выше. По оценке риска отбираем 20% диалогов и передаём их Qwen 3.7 Flash.
+3. Qwen видит переписку, найденные суммы и исходный ответ. Если она предлагает замену, CatBoost решает, принять её или сохранить исходный ответ.
 
-## Validation
+## Что дала проверка
 
-| Policy | Macro-F1 | Goods | Transport | Realty | Services | Reviews |
-|---|---:|---:|---:|---:|---:|---:|
-| Classical ML Baseline | 84.492% | 93.269% | 92.535% | 86.164% | 66.000% | 0 |
-| Optimized Classical ML | 86.740% | 93.720% | 93.746% | 85.266% | 74.227% | 0 |
-| **F02 · frozen 20%** | 88.250% | 93.228% | 94.758% | 88.545% | 76.471% | 724 |
+Сравнили три варианта на одной проверочной выборке из 3 621 диалога.
 
-F02 gains 1.511 pp over Optimized Classical ML. Of 144 valid reviewer changes, A04 accepted 109. The final system fixed 62 errors and harmed 37 answers. The 724 Validation reviews used 406,855 input and 5,305 output tokens, 1.388 RUB in equivalent charges and 694.6 seconds of summed latency. Validation informed policy selection. The gain over Optimized Classical ML was not statistically significant in the paired permutation test after adjustment.
+| Способ | Macro-F1 |
+|---|---:|
+| Классическая модель | 86,74% |
+| Принимать все допустимые исправления Qwen | 87,22% |
+| Отбирать исправления с помощью CatBoost | **88,25%** |
 
-![Evolution of solution quality](artifacts/hybrid/final/results.png)
+В 724 отобранных диалогах нашлась 141 ошибка из 155. Фильтр предотвратил 20 ошибочных замен, но отклонил 11 полезных. Итоговый прирост относительно классической модели составил **1,51 процентного пункта**. При выборе решения мы учитывали эти результаты, поэтому для независимой оценки нужны новые данные.
 
-### Validation strategy
+## Подробнее о решении
 
-We retained 19,177 training rows for four grouped out-of-fold splits. We used Train scores to compare prompts and tune the final thresholds. The 3,621 Validation rows were inspected in earlier research, so the results are exploratory. We applied paired bootstrap and permutation tests to exact quote Macro-F1. Test contains 3,349 unlabeled rows.
-
-### Error-driven improvement
-
-| Observed error | Investigation | Decision |
-|---|---|---|
-| A viewing time was classified as a Realty price. Other errors involved down payments and amounts of discounts. | We compared independent extraction, candidate selection and review of the proposed price. | L03 led on 1,500 routed Train examples. The shared P01 instruction retains this approach. |
-| A repeated tariff can look like an offer. | We compared accepting every proposed change with a learned gate. | A04 prevented 20 harmful edits while missing 11 useful ones on Validation. |
-
-[Quality and computational efficiency](experiments/hybrid/final_optimization/report.md) · [Statistical significance of improvements](experiments/statistical_analysis/results.png)
-
-## Documentation
-
-| Guide | Contents |
-|---|---|
-| [Task](docs/task/README.md) | Data, output and scoring |
-| [LLM research](docs/llm_research/README.md) | Historical model, judge and selector comparisons |
-| [Classical ML](docs/classical_ml/README.md) | Extraction, ranking, thresholds and errors |
-| [Hybrid](docs/hybrid/README.md) | Routing, review, prompt selection and correction filtering |
-| [Statistics](docs/statistical_analysis/README.md) | Uncertainty and paired tests |
-| [Results](docs/final_results/README.md) | Quality, latency, usage and trade-offs |
-| [Reproduction](docs/reproduction/README.md) | Commands and private inputs |
+[Задача и метрика](docs/task/README.md) · [Поиск цены](docs/classical_ml/README.md) · [Выбор языковой модели](docs/llm_research/README.md) · [Проверка ответов](docs/hybrid/README.md) · [Результаты по категориям](docs/final_results/README.md) · [Надёжность выводов](docs/statistical_analysis/README.md)

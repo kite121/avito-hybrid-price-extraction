@@ -24,31 +24,18 @@ if __name__ == "__main__":
     )
     by_id = {r["id"]: r for r in data}
     names = {
-        "full_pilot_matched": "3.7 · full",
-        "context_rules": "3.7 · rules",
-        "qwen35_free": "35B · full",
-        "a_qwen35_rules": "35B · rules",
-        "a_qwen35_ministral": "35B · Ministral 3B",
+        "full_pilot_matched": "Qwen 3.7 · весь диалог",
+        "context_rules": "Qwen 3.7 · отбор по правилам",
+        "qwen35_free": "Qwen4 35B · весь диалог",
+        "a_qwen35_rules": "Qwen4 35B · отбор по правилам",
+        "a_qwen35_ministral": "Qwen4 35B · Ministral 3B",
     }
     rows = [by_id[k] for k in names]
-    details = [
-        "| Configuration | Main input | Selector tokens | Requests | Mean (s) |",
-        "|---|---:|---:|---:|---:|",
-    ]
-    for label, r in zip(names.values(), rows):
-        details.append(
-            f"| {label} | {r['main_input_tokens']} | {r['extractor_tokens']} | {r['requests']} | {float(r['average_latency']):.2f} |"
-        )
     comparison(
         HERE,
-        "End-to-end context selection  /  pilot50, 50 dialogues",
+        "Какие сообщения передавать модели",
         list(names.values()),
         rows,
         RESOURCES,
-        "\n".join(details)
-        + """
-
-Rules saved 8,901 tokens with unchanged Qwen 3.7 Flash quality in the reasoning configuration. With Qwen4 35B, the same policy saved 4,503 tokens but lost 5.77 pp. Ministral kept 25 of 25 labeled quotes. The selected-input chain consumed 38,401 main tokens and 10,534 selector tokens. The final reviewer uses full context.
-
-Separate selector-only trials are listed in the aggregate CSV. On eight examples Gemma 3 4B had two malformed answers and Ministral had none. Running Ministral alone on all 50 cost 21,673 tokens. This separate run is excluded from chain costs.""",
+        "На 50 диалогах отбор по правилам сохранил качество Qwen 3.7 Flash, но снизил Macro-F1 Qwen4 35B на 5,77 процентного пункта.\n\nMinistral 3B сохранила все 25 эталонных цитат. Однако с учётом самого отбора расход вырос с 41 852 до 48 935 токенов. Поэтому для проверки передаём весь диалог. Стоимость указана за 50 диалогов.",
     )

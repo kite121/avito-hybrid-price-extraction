@@ -1,4 +1,4 @@
-"""Train the price extractor locally and write the Stepik submission."""
+"""Обучить модели и сохранить ответы для Stepik."""
 
 import argparse
 import csv
@@ -41,14 +41,28 @@ def submit(test, answers, path):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--data-dir", type=Path, default=ROOT / "data/original")
-    parser.add_argument("--output", type=Path, default=Path("answer.csv"))
-    parser.add_argument("--classical-only", action="store_true")
     parser.add_argument(
-        "--hybrid", choices=["estimate", "offline", "live"], default="live"
+        "--data-dir",
+        type=Path,
+        default=ROOT / "data/original",
+        help="Папка с исходными данными",
     )
     parser.add_argument(
-        "--limit", type=float, default=25.0, help="RouterAI spending limit in RUB"
+        "--output", type=Path, default=Path("answer.csv"), help="Путь к файлу ответов"
+    )
+    parser.add_argument(
+        "--classical-only",
+        action="store_true",
+        help="Запустить только классическую модель",
+    )
+    parser.add_argument(
+        "--hybrid",
+        choices=["estimate", "offline", "live"],
+        default="live",
+        help="estimate — оценить расходы, offline — использовать сохранённые ответы, live — отправить запросы через RouterAI (по умолчанию)",
+    )
+    parser.add_argument(
+        "--limit", type=float, default=25.0, help="Лимит расходов на RouterAI в рублях"
     )
     args = parser.parse_args()
     if (
@@ -56,7 +70,7 @@ def main():
         or args.limit < 0
         or (args.hybrid == "live" and not args.limit)
     ):
-        parser.error("Live calls require a positive --limit")
+        parser.error("Для запросов к RouterAI укажите положительный лимит в --limit")
     folder = ROOT / "artifacts/classical_ml"
     settings = json.loads((folder / "config.json").read_text())
     manifest = json.loads((folder / "manifest.json").read_text())
@@ -64,10 +78,12 @@ def main():
     if args.output.suffix.lower() != ".csv" or any(
         f.resolve() == args.output.resolve() for f in files.values()
     ):
-        parser.error("Choose a separate output CSV")
+        parser.error("Укажите отдельный CSV-файл для ответов")
     for s in ("val", "test"):
         if sha256(files[s].read_bytes()).hexdigest() != manifest["inputs"][s]["sha256"]:
-            parser.error(f"Use original Stepik {s}.csv in the original order")
+            parser.error(
+                f"Используйте исходный файл {s}.csv со Stepik без изменения порядка строк"
+            )
     val = load_chats(files["val"])
     train = training.clean_train(files["train"], val, settings["training_data_sha256"])
     print(f"Training set: {len(train)}", flush=True)

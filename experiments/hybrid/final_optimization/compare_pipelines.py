@@ -11,7 +11,7 @@ ROOT = HERE.parents[2]
 sys.path.insert(0, str(ROOT))
 
 from experiments.statistical_analysis.statistical_tests import load, official, read
-from src.metrics import VERTICALS
+from experiments.common import number, write_report
 
 
 def compare():
@@ -23,26 +23,23 @@ def compare():
         )
         * 100
     )
-    lines = [
-        "# Validation at a fixed 20% quota",
-        "",
-        "F00 is Optimized Classical ML. F01 takes all valid corrections from P01. F02 keeps only corrections accepted by the A04 filter. F01 and F02 use identical R08 routing. Fixed and harmed are relative to F00.",
-        "",
-        "| Model | Goods | Transport | Realty | Services | Macro-F1 | Fixed | Harmed |",
-        "|---|---:|---:|---:|---:|---:|---:|---:|",
+    labels = [
+        "Исходная модель",
+        "Улучшенная классическая модель",
+        "Все замены Qwen",
+        "Отбор замен с CatBoost",
     ]
-    for k, s in zip(names, values, strict=True):
+    rows = []
+    for i, (k, scores) in enumerate(zip(names, values, strict=True)):
         fixed = sum((pred[k] == y) & (pred["F00"] != y))
         harmed = sum((pred[k] != y) & (pred["F00"] == y))
-        counts = "— | —" if k == names[0] else f"{fixed} | {harmed}"
-        lines.append(
-            "| "
-            + k
-            + " | "
-            + " | ".join(f"{n:.3f}%" for n in s)
-            + " | "
-            + counts
-            + " |"
+        rows.append(
+            [
+                labels[i],
+                *[number(v / 100) for v in scores],
+                fixed if i else "—",
+                harmed if i else "—",
+            ]
         )
     audit = [
         r
@@ -53,20 +50,29 @@ def compare():
     def total(key):
         return sum(float(r[key]) for r in audit)
 
-    lines += [
-        "",
-        f"The shared batch includes {len(audit)} reviews, {total('input_tokens'):,.0f} input tokens and {total('output_tokens'):,.0f} output tokens. The recorded equivalent cost was {total('cost_rub'):.4f} RUB. Summed request latency was {total('latency_s'):.1f} seconds.",
-        "",
-        f"F02 gained {values[-1, -1] - values[1, -1]:.3f} pp over F00 and {values[-1, -1] - values[2, -1]:.3f} pp over F01. Validation informed the release decision. See the [paired analysis](../../statistical_analysis/report.md) for uncertainty.",
-        "",
-        "![Validation comparison](results.png)",
-    ]
-    (HERE / "report.md").write_text("\n".join(lines) + "\n")
+    write_report(
+        HERE,
+        "Что дала проверка 20% диалогов",
+        "Сравнили четыре способа поиска цены на 3 621 диалоге. В двух последних вариантах Qwen проверяла одни и те же переписки. Исправленные и испорченные ответы считаем относительно улучшенной классической модели.",
+        [
+            "Способ",
+            "Товары",
+            "Транспорт",
+            "Недвижимость",
+            "Услуги",
+            "Macro-F1",
+            "Исправлено",
+            "Испорчено",
+        ],
+        rows,
+        f"Проверка {len(audit)} диалогов стоила {number(total('cost_rub'), '.2f')} ₽ по тарифам на момент запросов. Израсходовано {number(total('input_tokens'), ',.0f')} токенов на входе и {number(total('output_tokens'), ',.0f')} на выходе. Фильтр использует те же ответы без повторных запросов.\n\n"
+        f"С отбором замен Macro-F1 вырос на {number(values[-1, -1] - values[1, -1], '.2f')} процентного пункта относительно классической модели и на {number(values[-1, -1] - values[2, -1], '.2f')} пункта относительно принятия всех замен. Больше всего выиграла недвижимость. В товарах качество немного снизилось. [Насколько надёжны различия](../../statistical_analysis/report.md).",
+    )
     fig = Figure(figsize=(11, 5.3), layout="constrained")
     ax = fig.subplots()
     for j, (key, c) in enumerate(
         zip(
-            ("Optimized Classical ML", "Reviewer · all valid", "Final · A04"),
+            ("Классическая модель", "Все замены Qwen", "Отбор замен с CatBoost"),
             ("#8da9c0", "#436386", "#007d70"),
         )
     ):
@@ -74,22 +80,23 @@ def compare():
             np.arange(5) + (j - 1) * 0.27, values[j + 1], 0.26, label=key, color=c
         )
         ax.bar_label(bars, fmt="%.2f", fontsize=8, padding=3)
-    ax.set_xticks(range(5), [*VERTICALS, "Macro-F1"])
+    ax.set_xticks(
+        range(5), ["Товары", "Транспорт", "Недвижимость", "Услуги", "Macro-F1"]
+    )
     ax.set_ylim(0, 105)
-    ax.set_ylabel("Exact quote F1 (%)")
+    ax.set_ylabel("F1 по точной цитате, %")
     ax.legend(ncol=3, loc="upper center", bbox_to_anchor=(0.5, -0.06), frameon=False)
     ax.spines[["top", "right"]].set_visible(False)
-    fig.suptitle("Hybrid 20%   /   Validation by vertical", weight="bold", size=16)
+    fig.suptitle(
+        "Как проверка 20% диалогов повлияла на качество по категориям",
+        weight="bold",
+        size=16,
+    )
     fig.savefig(HERE / "results.png", dpi=154)
     fig = Figure(figsize=(10.5, 4.7), layout="constrained")
     ax = fig.subplots()
     bars = ax.barh(
-        [
-            "Classical ML Baseline",
-            "Optimized Classical ML",
-            "Hybrid · all valid changes",
-            "Final · Hybrid 20%",
-        ],
+        labels,
         values[:, -1],
         color=["#9baabb", "#6389a9", "#425d80", "#007d70"],
         height=0.58,
@@ -99,7 +106,9 @@ def compare():
     ax.set_xlim(0, 102)
     ax.set_xlabel("Macro-F1 (%)")
     ax.spines[["top", "right", "left"]].set_visible(False)
-    fig.suptitle("Final   /   3,621 Validation dialogues", weight="bold", size=16)
+    fig.suptitle(
+        "Итоговое качество на 3 621 проверочном диалоге", weight="bold", size=16
+    )
     fig.savefig(ROOT / "artifacts/hybrid/final/results.png", dpi=154)
 
 

@@ -1,9 +1,9 @@
-# Paired evaluation of Hybrid 20%
+# Насколько надёжен прирост качества
 
-We compared the saved predictions with 10,000 paired, group-stratified bootstrap draws and 10,000 two-sided paired permutation draws. We applied Holm adjustment across five Validation and three Train comparisons. McNemar tests use exact correctness, including NONE. They measure a different outcome from Macro-F1.
+На проверочной выборке итоговая система набрала 88,25% Macro-F1, классическая модель — 86,74%. Обе версии оценивали на одних и тех же диалогах.
 
-On Validation, F02 improved Macro-F1 by 1.511 pp over Optimized Classical ML. The pointwise 95% interval was [−1.028, +4.077] pp and adjusted permutation p was 0.51515. Against the 84.492% historical baseline the difference was +3.758 pp with adjusted p of 0.09299. Both adjusted p-values exceed 0.05. Model selection used Validation, so these results are exploratory.
+Чтобы оценить разброс результата, мы 10 000 раз составляли выборки из тех же групп диалогов. Для разницы в Macro-F1 получили 95%-й интервал от −1,03 до +4,08 процентного пункта. Он включает ноль.
 
-[Methods and results](../../experiments/statistical_analysis/report.md) · [Aggregate data](../../data/statistical_analysis/results.csv)
+После поправки на несколько сравнений статистически значимого выигрыша на проверочной выборке не обнаружили. Эту же выборку использовали при выборе решения, поэтому для независимой проверки нужны новые данные.
 
-![Paired tests](../../experiments/statistical_analysis/results.png)
+[Таблица сравнений и методика](../../experiments/statistical_analysis/report.md)

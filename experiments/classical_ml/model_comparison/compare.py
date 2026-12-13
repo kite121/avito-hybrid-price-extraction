@@ -43,30 +43,35 @@ def compare(histogram):
     diff = 100 * (scores[-1, 1] - scores[-1, 0])
     lo, hi = np.percentile(delta(bootstrap), [2.5, 97.5])
     p = (1 + np.sum(abs(delta(permuted)) >= abs(diff) - 1e-12)) / (1 + samples)
-    print(f"Validation Macro-F1 {scores[-1, 0]:.6%} -> {scores[-1, 1]:.6%}")
+    print(f"Macro-F1 на проверочной выборке {scores[-1, 0]:.6%} -> {scores[-1, 1]:.6%}")
     print(
-        f"Difference {diff:+.4f} pp. 95% CI [{lo:+.3f}, {hi:+.3f}] pp. Paired p={p:.4f}"
+        f"Разница {diff:+.4f} п. п., 95%-й интервал [{lo:+.3f}, {hi:+.3f}] п. п., парный тест p={p:.4f}"
     )
     return scores
 
 
-print("Previous and current classical models")
+print("Сравнение классических моделей")
 classical = compare(datasets["classical"])
 scores = classical
 fig, ax = plt.subplots(figsize=(11, 6.6))
-labels = ["Previous Classical ML", "Optimized Classical ML"]
+labels = ["До доработки", "После доработки"]
 colors = ["#b0c1d9", "#305795"]
 for j, (color, label) in enumerate(zip(colors, labels)):
     ys = np.arange(5) + (j - 0.5) * 0.32
     bars = ax.barh(ys, scores[:, j] * 100, height=0.29, color=color, label=label)
     ax.bar_label(bars, fmt="%.2f", padding=5, fontsize=9)
-ax.set_yticks(range(5), verticals + ["Macro-F1"])
+ax.set_yticks(range(5), ["Товары", "Транспорт", "Недвижимость", "Услуги", "Macro-F1"])
 ax.invert_yaxis()
 ax.set_xlim(0, 104)
 ax.spines[:].set_visible(False)
 ax.tick_params(length=0)
-ax.set_xlabel("Exact quote F1 (%)")
-ax.set_title("Validation   /   3,621 dialogues", loc="left", pad=42, weight="bold")
+ax.set_xlabel("F1 по точному совпадению цитаты, %")
+ax.set_title(
+    "Классическая модель на 3 621 проверочном диалоге",
+    loc="left",
+    pad=42,
+    weight="bold",
+)
 ax.legend(frameon=False, ncol=2, loc="lower center", bbox_to_anchor=(0.5, 1.01))
 fig.tight_layout()
 fig.savefig(Path(__file__).with_name("results.png"), dpi=160)

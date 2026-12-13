@@ -8,11 +8,11 @@ from pathlib import Path
 from random import Random
 
 from matplotlib.figure import Figure
-from matplotlib.ticker import PercentFormatter
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 sys.path.insert(0, str(ROOT))
+from experiments.common import number, write_report
 from src.metrics import VERTICALS, stepik_score
 
 BUDGETS = (0, 5, 10, 20, 30, 100)
@@ -91,173 +91,69 @@ def recommend(train):
     return max(BUDGETS[1:], key=lambda b: train["Router"][b]["efficiency"])
 
 
-def pct(value):
-    return f"{value:.2%}"
-
-
-def number(value, digits=2):
-    return f"{value:.{digits}f}"
-
-
-def table(points):
-    lines = [
-        "| Quota | Calls | Fixed | Error Recall | Macro-F1 | Δ, pp | pp / 100 | "
-        + " | ".join(VERTICALS)
-        + " |",
-        "|" + "---:|" * (7 + len(VERTICALS)),
-    ]
-    for b, row in points.items():
-        efficiency = number(row["efficiency"], 3) if row["calls"] else "—"
-        cells = [
-            f"{b}%",
-            str(row["calls"]),
-            str(row["fixed"]),
-            pct(row["recall"]),
-            pct(row["macro"]),
-            number(row["gain"]),
-            efficiency,
-            *map(pct, row["verticals"]),
-        ]
-        lines.append("| " + " | ".join(cells) + " |")
-    return "\n".join(lines)
-
-
 def report(train, val, best, router):
-    t, v = train["Router"], val["Router"]
-    budget = REVIEW_BUDGET
-    chosen, random = v[budget], val["Random"][budget]
-    text = f"""# Oracle simulation
-
-The highest gain per 100 calls occurs at {best}% on Train. We use {budget}% to prioritize coverage. On Validation the {router} quota covers {chosen["fixed"]} errors in {chosen["calls"]} chats, versus {random["fixed"]} at random. A perfect reviewer substitutes the exact label including NONE. The same number of randomly chosen rows gives a control. The oracle is an upper bound. Real reviewers can also harm correct answers.
-
-![Simulation](results.png)
-
-## Train OOF
-
-### Confidence Router · {router}
-
-{table(t)}
-
-### Random selection · seed {SEED}
-
-{table(train["Random"])}
-
-## Validation
-
-### Confidence Router · {router}
-
-{table(v)}
-
-### Random selection · seed {SEED}
-
-{table(val["Random"])}
-
-The stable ranking selects floor(N × quota) rows. Gains use percentage points versus zero reviews. Efficiency divides gain by calls and multiplies by 100. No API requests or fitted models enter this simulation.
-"""
-    (HERE / "report.md").write_text(text, encoding="utf-8")
+    rows = []
+    for b in BUDGETS:
+        point = val["Router"][b]
+        random = val["Random"][b]
+        rows.append(
+            [
+                f"{b}%",
+                point["calls"],
+                point["fixed"],
+                random["fixed"],
+                number(point["macro"]),
+                number(random["macro"]),
+                number(point["gain"], "+.2f"),
+            ]
+        )
+    current = val["Router"][REVIEW_BUDGET]
+    more = val["Router"][30]
+    write_report(
+        HERE,
+        "Сколько диалогов стоит перепроверять",
+        "Представим, что проверяющий всегда исправляет ошибку и никогда не меняет верный ответ. Чтобы оценить предел качества, мы подставили эталонные ответы в выбранные диалоги. Для сравнения повторили расчёт со случайным отбором.",
+        [
+            "Доля",
+            "Диалоги",
+            "Найдено по риску",
+            "Найдено случайно",
+            "Macro-F1 по риску",
+            "Macro-F1 случайно",
+            "Прирост по риску, п. п.",
+        ],
+        rows,
+        f"На обучающих данных максимальный прирост на 100 проверок дала доля {best}%. Для большего охвата выбрали {REVIEW_BUDGET}%. На проверочной выборке это охватывает {number(current['recall'])} ошибок. Увеличение доли до 30% потребовало бы ещё {more['calls'] - current['calls']} проверки и позволило бы найти ещё {more['fixed'] - current['fixed']} ошибок.\n\n"
+        "В таблице приведён теоретический предел на проверочной выборке. [Фактическое качество после проверки](../final_optimization/report.md).",
+    )
 
 
 def plot(train, val, budget, router):
-    ink, gray, teal, orange = "#142d45", "#486078", "#007569", "#b6521a"
-    fig = Figure(figsize=(14, 8.3), facecolor="white")
-    fig.text(
-        0.055,
-        0.917,
-        "Macro-F1 with perfect review",
-        fontsize=22,
-        color=ink,
-        weight="bold",
-    )
-    fig.text(
-        0.055,
-        0.858,
-        f"Quota {budget}% on Validation    ·    {router}   {pct(val['Router'][budget]['macro'])}"
-        f"    /    random selection   {pct(val['Random'][budget]['macro'])}",
-        color=gray,
-        fontsize=14,
-    )
-    for col, (title, results) in enumerate([("Train OOF", train), ("Validation", val)]):
-        x = 0.076 + 0.487 * col
-        ax = fig.add_axes([x, 0.365, 0.391, 0.38])
-        ax.set_title(
-            title + "   ·   Macro-F1",
-            loc="left",
-            pad=16,
-            size=14,
-            weight="bold",
-            color=ink,
-        )
-        ax.axvline(budget, color="#b6cec9", ls=":", lw=1.6)
-        for method, color, label in [
-            ("Random", orange, "Random selection"),
-            ("Router", teal, "Router " + router),
+    fig = Figure(figsize=(12, 4.8), layout="constrained")
+    for ax, data, title in zip(
+        fig.subplots(1, 2), (train, val), ("Обучающая выборка", "Проверочная выборка")
+    ):
+        for method, label, color in [
+            ("Router", "По риску ошибки", "#007d70"),
+            ("Random", "Случайный выбор", "#48729d"),
         ]:
-            points = results[method]
             ax.plot(
                 BUDGETS,
-                [points[b]["macro"] for b in BUDGETS],
-                color=color,
-                marker="o",
-                markersize=5,
-                lw=2.3,
+                [data[method][b]["macro"] * 100 for b in BUDGETS],
+                "o-",
                 label=label,
-                ls="--" if method == "Random" else "-",
+                color=color,
             )
-        ax.scatter(
-            budget,
-            results["Router"][budget]["macro"],
-            s=118,
-            facecolors="white",
-            edgecolors=teal,
-            linewidths=2.5,
-            zorder=4,
-        )
-        ax.set(
-            xlim=(-2, 102),
-            ylim=(0.80, 1.016),
-            xticks=BUDGETS,
-            yticks=[0.8, 0.85, 0.9, 0.95, 1],
-        )
-        ax.yaxis.set_major_formatter(PercentFormatter(1, decimals=0))
-        ax.xaxis.set_major_formatter("{x:g}")
-        ax.grid(axis="y", color="#dfe6ed")
-        ax.tick_params(length=0, pad=6, labelsize=10, colors=gray)
-        ax.spines[:].set_visible(False)
-        ax.set_xlabel("Chats reviewed, %", color=gray, labelpad=10)
-        for j, b in enumerate(BUDGETS):
-            tx = x + j * 0.073
-            fig.text(
-                tx,
-                0.224,
-                f"{b}%",
-                fontsize=10,
-                color=gray,
-                weight="bold" if b == budget else "normal",
-            )
-            for k, (method, color) in enumerate([("Router", teal), ("Random", orange)]):
-                fig.text(
-                    tx,
-                    0.187 - 0.038 * k,
-                    pct(results[method][b]["macro"]),
-                    color=color,
-                    fontsize=10,
-                    weight="bold" if b == budget else "normal",
-                )
-    handles, labels = ax.get_legend_handles_labels()
-    fig.legend(
-        handles[::-1],
-        labels[::-1],
-        loc="lower left",
-        bbox_to_anchor=(0.064, 0.025),
-        frameon=False,
-        ncol=2,
-        fontsize=11,
-        labelcolor=ink,
-    )
-    fig.text(
-        0.563, 0.057, "Circles mark the selected review quota.", color=gray, size=11
-    )
-    fig.savefig(HERE / "results.png", dpi=140)
+        ax.axvline(budget, ls="--", color="#aaaaaa", zorder=0)
+        ax.set_xticks(BUDGETS)
+        ax.set_xlabel("Доля проверенных диалогов, %")
+        ax.set_ylabel("Macro-F1, %")
+        ax.set_ylim(83, 101)
+        ax.spines[["top", "right"]].set_visible(False)
+        ax.set_title(title)
+        ax.legend(frameon=False)
+    fig.suptitle("Как меняется качество при безошибочной проверке", weight="bold")
+    fig.savefig(HERE / "results.png", dpi=150)
 
 
 if __name__ == "__main__":
